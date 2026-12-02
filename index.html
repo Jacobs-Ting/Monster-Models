@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>立體怪獸拼圖 — STL 修復版 v8</title>
+  <title>立體怪獸拼圖 — 龍頸缺口修正版 v9</title>
   <style>
     :root {
       --bg: #080c12;
@@ -1005,11 +1005,21 @@
         samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.12), t: tEnd, r: rEnd * 0.72, u: uEnd });
         samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.25), t: tEnd, r: 0.01, u: uEnd });
 
+        // Transport each cross-section from the previous one. Recomputing from
+        // world-up flips the ring 180 degrees when a neck passes through vertical.
+        let previousBinormal = null;
         for (let i = 0; i < samples.length; i++) {
           const s = samples[i];
-          let binorm = new THREE.Vector3().crossVectors(s.t, worldUp);
-          if (binorm.lengthSq() < 0.001) binorm = new THREE.Vector3(1, 0, 0);
+          let binorm = previousBinormal
+            ? previousBinormal.clone().addScaledVector(s.t, -previousBinormal.dot(s.t))
+            : new THREE.Vector3().crossVectors(s.t, worldUp);
+          if (binorm.lengthSq() < 0.000001) {
+            const reference = Math.abs(s.t.x) < 0.8 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+            binorm = reference.addScaledVector(s.t, -reference.dot(s.t));
+          }
           binorm.normalize();
+          if (previousBinormal && binorm.dot(previousBinormal) < 0) binorm.negate();
+          previousBinormal = binorm.clone();
           const norm = new THREE.Vector3().crossVectors(binorm, s.t).normalize();
           const vCoord = (s.u - uStart) / (uEnd - uStart);
           for (let j = 0; j <= radSegs; j++) {
