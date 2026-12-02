@@ -1,0 +1,2672 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>立體怪獸拼圖 — STL 座標修正版 v7</title>
+  <style>
+    :root {
+      --bg: #080c12;
+      --panel: rgba(13, 19, 29, 0.82);
+      --border: rgba(94, 234, 212, 0.22);
+      --accent: #2dd4bf;
+      --accent-warm: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      overflow: hidden; background: var(--bg); color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    #canvas-container {
+      position: fixed; inset: 0; width: 100%; height: 100%;
+      background: radial-gradient(circle at 50% 42%, #142033 0%, #090d14 62%, #05070b 100%);
+    }
+
+    /* HUD */
+    .hud-top-left {
+      position: fixed; top: 16px; left: 16px; z-index: 10;
+      background: var(--panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 14px;
+      padding: 14px 18px; min-width: 260px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    }
+    .title-row {
+      display: flex; align-items: center; gap: 10px; margin-bottom: 6px;
+    }
+    .title-row h1 {
+      margin: 0; font-size: 17px; font-weight: 700; letter-spacing: 0.4px;
+      color: #f8fafc;
+    }
+    .badge {
+      font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+      background: rgba(45, 212, 191, 0.16); color: var(--accent);
+      border: 1px solid rgba(45, 212, 191, 0.35);
+    }
+    .meta-row {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 12px; color: var(--muted); margin-bottom: 8px;
+    }
+    .progress-track {
+      width: 100%; height: 7px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.08); overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%; width: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #14b8a6, #38bdf8);
+      transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .hud-top-right {
+      position: fixed; top: 16px; right: 16px; z-index: 10;
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+      max-width: 560px;
+    }
+    .panel-group {
+      display: flex; align-items: center; gap: 6px;
+      background: var(--panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 12px;
+      padding: 6px 8px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
+    }
+    button, select {
+      font-family: inherit; font-size: 13px; font-weight: 600;
+      color: var(--text); background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px;
+      padding: 7px 12px; cursor: pointer; transition: all 0.18s ease;
+      outline: none;
+    }
+    button:hover:not(:disabled), select:hover {
+      background: rgba(45, 212, 191, 0.16);
+      border-color: rgba(45, 212, 191, 0.45);
+      transform: translateY(-1px);
+    }
+    button:active:not(:disabled) { transform: translateY(0); }
+    button:disabled { opacity: 0.42; cursor: not-allowed; }
+    button.primary {
+      background: linear-gradient(135deg, rgba(20, 184, 166, 0.32), rgba(56, 189, 248, 0.25));
+      border-color: rgba(45, 212, 191, 0.55); color: #f0fdfa;
+    }
+    button.warn {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.45); color: #fef3c7;
+    }
+    select option { background: #0f172a; color: #f8fafc; }
+
+    .hud-bottom {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      z-index: 10; pointer-events: none;
+      background: var(--panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 10px 20px; font-size: 13px; color: #e2e8f0;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      display: flex; align-items: center; gap: 10px;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--accent); box-shadow: 0 0 10px var(--accent);
+    }
+    .dot.puzzle { background: var(--accent-warm); box-shadow: 0 0 10px var(--accent-warm); }
+
+    #part-tooltip {
+      position: fixed; z-index: 20; pointer-events: none;
+      background: rgba(15, 23, 42, 0.92); color: #f8fafc;
+      border: 1px solid rgba(45, 212, 191, 0.5);
+      padding: 5px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+      opacity: 0; transform: translate(12px, -50%);
+      transition: opacity 0.12s ease;
+      box-shadow: 0 6px 18px rgba(0,0,0,0.45);
+    }
+
+    #victory-banner {
+      position: fixed; top: 86px; left: 50%; transform: translateX(-50%) scale(0.95);
+      z-index: 15; opacity: 0; pointer-events: none;
+      background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(17, 34, 48, 0.94));
+      border: 1px solid rgba(45, 212, 191, 0.65); border-radius: 16px;
+      padding: 16px 26px; text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    #victory-banner.show {
+      opacity: 1; pointer-events: auto; transform: translateX(-50%) scale(1);
+    }
+    #victory-banner h2 { margin: 0 0 4px; font-size: 20px; color: #5eead4; }
+    #victory-banner p { margin: 0 0 12px; font-size: 13px; color: #cbd5e1; }
+
+    @media (max-width: 768px) {
+      .hud-top-left { top: 10px; left: 10px; min-width: 200px; padding: 10px 12px; }
+      .hud-top-right { top: auto; bottom: 64px; right: 10px; left: 10px; justify-content: center; }
+      .hud-bottom { bottom: 10px; font-size: 12px; padding: 8px 14px; max-width: 94vw; overflow: hidden; text-overflow: ellipsis; }
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <div class="hud-top-left">
+    <div class="title-row">
+      <h1>立體怪獸拼圖</h1>
+      <span class="badge" id="species-badge">哥吉拉型</span>
+    </div>
+    <div class="meta-row">
+      <span id="status-text">狀態：完整型態（點擊怪獸分解）</span>
+      <span id="progress-text">12 / 12</span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="progress-fill"></div>
+    </div>
+  </div>
+
+  <div class="hud-top-right">
+    <div class="panel-group">
+      <select id="species-select" title="選擇怪獸物種">
+        <option value="godzilla">哥吉拉型 (Kaiju)</option>
+        <option value="trex">暴龍型 (T-Rex)</option>
+        <option value="ghidorah">三頭龍 (基多拉型)</option>
+        <option value="orochi">八岐大蛇 (日本神話)</option>
+        <option value="yinglong">應龍 (中國神話)</option>
+        <option value="mosasaurus">蒼龍 (Mosasaurus)</option>
+        <option value="plesiosaurus">蛇頸龍 (Plesiosaurus)</option>
+        <option value="pterodactyl">翼手龍 (Pterodactyl)</option>
+        <option value="random">隨機突變種</option>
+      </select>
+      <label for="piece-count" style="font-size:12px;color:var(--muted)">分割數量</label>
+      <select id="piece-count" title="變更塊數會重設目前拼圖">
+        <option value="6">6 塊・簡單</option>
+        <option value="12" selected>12 塊・標準</option>
+        <option value="18">18 塊・進階</option>
+        <option value="24">24 塊・挑戰</option>
+      </select>
+      <select id="bg-select" title="選擇背景環境">
+        <option value="studio">🌌 預設全息</option>
+        <option value="volcano">🌋 火山</option>
+        <option value="atmosphere">☁️ 大氣層</option>
+        <option value="venus">🪐 金星</option>
+        <option value="deepsea">🌊 深海</option>
+      </select>
+      <button id="btn-generate" class="primary">🎲 生成新怪獸</button>
+    </div>
+    <div class="panel-group">
+      <button id="btn-explode" class="warn">💥 分解</button>
+      <button id="btn-hint" disabled>🔍 提示</button>
+      <button id="btn-assemble" disabled>⚡ 自動拼回</button>
+      <button id="btn-sound" title="切換音效">🔊</button>
+    </div>
+    <details class="panel-group" style="display:block;max-width:390px">
+      <summary style="cursor:pointer;padding:5px">🖨️ 3D 列印匯出</summary>
+      <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">
+        <select id="print-mode" aria-label="匯出排列方式">
+          <option value="whole">完整怪獸 STL</option>
+          <option value="parts">分開排列零件 STL</option>
+        </select>
+        <label for="print-height">整體高度</label>
+        <input id="print-height" type="number" min="20" max="1000" step="1" value="100" style="width:70px;padding:6px" />
+        <span>mm</span>
+        <button id="btn-export-stl" class="primary">下載 STL</button>
+      </div>
+      <p style="font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0">以完整怪獸高度等比例縮放，匯出不含場景、顏色與鱗片貼圖。零件版共用相同比例，各件分開放平至底面；未加入組裝榫頭。模型含相交網格與薄片，請先在切片軟體修復網格，檢查壁厚、尺寸及支撐後再列印。</p>
+      <div id="print-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5"></div>
+    </details>
+  </div>
+
+  <div class="hud-bottom" id="instruction-pill">
+    <span class="dot" id="status-dot"></span>
+    <span id="instruction-text">點擊立體怪獸本體即可分解成 12 塊 3D 拼圖；拖曳空白處可旋轉與縮放視角</span>
+  </div>
+
+  <div id="part-tooltip">部位名稱</div>
+
+  <div id="victory-banner">
+    <h2>🦖 怪獸拼裝完成！</h2>
+    <p id="victory-stats">耗時 0.0 秒完成 12 塊立體拼圖</p>
+    <button id="btn-victory-explode" class="warn">💥 再次分解</button>
+    <button id="btn-victory-new" class="primary">🎲 生成下一隻怪獸</button>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. Seeded PRNG & Web Audio Synthesizer
+    // =========================================================================
+    function mulberry32(a) {
+      return function() {
+        let t = a += 0x6D2B79F5;
+        t = Math.imul(t ^ t >>> 15, t | 1);
+        t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    let soundEnabled = true;
+    let audioCtx = null;
+    function getAudioCtx() {
+      if (!soundEnabled) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playSound(type) {
+      const ctx = getAudioCtx();
+      if (!ctx) return;
+      const now = ctx.currentTime;
+
+      if (type === 'explode') {
+        // Low impact + scatter whoosh
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(140, now);
+        osc.frequency.exponentialRampToValueAtTime(36, now + 0.42);
+        gain.gain.setValueAtTime(0.22, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.46);
+      } else if (type === 'snap') {
+        // Crisp magnetic lock chime
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(520, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.11);
+        gain.gain.setValueAtTime(0.18, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.19);
+      } else if (type === 'roar') {
+        // Deep Kaiju / T-Rex completion roar
+        [65, 98, 130].forEach((freq, idx) => {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = idx === 0 ? 'sawtooth' : 'triangle';
+          osc.frequency.setValueAtTime(freq * 1.15, now);
+          osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + 0.9);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(0.14 / (idx + 1), now + 0.12);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+          osc.connect(gain); gain.connect(ctx.destination);
+          osc.start(now); osc.stop(now + 0.98);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 2. Three.js Scene, Camera, Lighting, Environment
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x090e17, 0.022);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(7.5, 5.2, 10.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.target.set(0, 2.2, 0);
+    controls.minDistance = 4.5;
+    controls.maxDistance = 26;
+    controls.maxPolarAngle = Math.PI * 0.49;
+
+    // 3-Point Dramatic Kaiju Lighting
+    const hemiLight = new THREE.HemisphereLight(0x8ecae6, 0x1a1f29, 0.75);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff1e0, 1.55);
+    keyLight.position.set(8, 14, 9);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.width = 2048;
+    keyLight.shadow.mapSize.height = 2048;
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 35;
+    const d = 10;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0005;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.05);
+    rimLight.position.set(-9, 7, -8);
+    scene.add(rimLight);
+
+    const underFill = new THREE.PointLight(0x14b8a6, 0.55, 18);
+    underFill.position.set(0, 0.6, 3);
+    scene.add(underFill);
+
+    // Ground Pedestal & Grid
+    const groundGeo = new THREE.CircleGeometry(18, 64);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x0b111b, roughness: 0.85, metalness: 0.15
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    scene.add(ground);
+
+    const gridHelper = new THREE.PolarGridHelper(12, 16, 6, 64, 0x1e3a4c, 0x112233);
+    gridHelper.position.y = 0.01;
+    scene.add(gridHelper);
+
+    // Subtle assembly ring at center
+    const ringGeo = new THREE.RingGeometry(2.1, 2.22, 64);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: 0x2dd4bf, side: THREE.DoubleSide, transparent: true, opacity: 0.35
+    });
+    const centerRing = new THREE.Mesh(ringGeo, ringMat);
+    centerRing.rotation.x = -Math.PI / 2;
+    centerRing.position.y = 0.02;
+    scene.add(centerRing);
+
+    // =========================================================================
+    // 2B. Dynamic 3D Background Environments (Volcano, Atmosphere, Venus, Deep Sea)
+    // =========================================================================
+    const envGroup = new THREE.Group();
+    scene.add(envGroup);
+    const envParticles = [];
+    let currentEnv = 'studio';
+
+    function setEnvironment(envKey) {
+      currentEnv = envKey;
+      while (envGroup.children.length > 0) envGroup.remove(envGroup.children[0]);
+      envParticles.length = 0;
+
+      if (envKey === 'volcano') {
+        container.style.background = 'radial-gradient(circle at 50% 45%, #451008 0%, #1c0704 58%, #090202 100%)';
+        scene.fog.color.setHex(0x1f0805);
+        scene.fog.density = 0.028;
+        hemiLight.color.setHex(0xff8a65); hemiLight.groundColor.setHex(0x3a0b04); hemiLight.intensity = 0.85;
+        keyLight.color.setHex(0xffb74d); keyLight.intensity = 1.65;
+        rimLight.color.setHex(0xff3d00); rimLight.intensity = 1.35;
+        underFill.color.setHex(0xff4500); underFill.intensity = 1.35;
+        groundMat.color.setHex(0x1a0b08); groundMat.roughness = 0.92;
+        gridHelper.visible = false;
+        ringMat.color.setHex(0xff5722); ringMat.opacity = 0.65;
+
+        // Glowing Lava Pool Rim & Basalt Rocks
+        const lavaPool = new THREE.Mesh(
+          new THREE.RingGeometry(5.5, 16.5, 48),
+          new THREE.MeshBasicMaterial({ color: 0xd93800, transparent: true, opacity: 0.25, side: THREE.DoubleSide })
+        );
+        lavaPool.rotation.x = -Math.PI / 2; lavaPool.position.y = 0.015;
+        envGroup.add(lavaPool);
+
+        const rockMat = new THREE.MeshStandardMaterial({ color: 0x1c1412, roughness: 0.95 });
+        for (let i = 0; i < 14; i++) {
+          const ang = (i / 14) * Math.PI * 2 + 0.2;
+          const rad = 7.5 + (i % 3) * 2.4;
+          const h = 0.7 + (i % 4) * 0.55;
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(h, 0), rockMat);
+          rock.position.set(Math.cos(ang) * rad, h * 0.35, Math.sin(ang) * rad);
+          rock.scale.set(1.3, 0.8, 1.1);
+          envGroup.add(rock);
+        }
+
+        // Rising Volcanic Embers
+        const eGeo = new THREE.SphereGeometry(0.06, 6, 6);
+        for (let i = 0; i < 55; i++) {
+          const eMat = new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? 0xff6d00 : 0xffab00, transparent: true, opacity: 0.85 });
+          const m = new THREE.Mesh(eGeo, eMat);
+          m.position.set((Math.random() - 0.5) * 18, Math.random() * 8, (Math.random() - 0.5) * 18);
+          envGroup.add(m);
+          envParticles.push({ mesh: m, vy: 0.015 + Math.random() * 0.025, vx: (Math.random() - 0.5) * 0.008, vz: (Math.random() - 0.5) * 0.008, maxY: 9 });
+        }
+
+      } else if (envKey === 'atmosphere') {
+        container.style.background = 'radial-gradient(circle at 50% 30%, #38bdf8 0%, #0369a1 45%, #0c192c 100%)';
+        scene.fog.color.setHex(0x1e4e79);
+        scene.fog.density = 0.016;
+        hemiLight.color.setHex(0xe0f2fe); hemiLight.groundColor.setHex(0x38bdf8); hemiLight.intensity = 1.05;
+        keyLight.color.setHex(0xffffff); keyLight.intensity = 1.75;
+        rimLight.color.setHex(0xbae6fd); rimLight.intensity = 1.1;
+        underFill.color.setHex(0x7dd3fc); underFill.intensity = 0.65;
+        groundMat.color.setHex(0x132c46); groundMat.roughness = 0.65;
+        gridHelper.visible = true;
+        ringMat.color.setHex(0x7dd3fc); ringMat.opacity = 0.45;
+
+        // Drifting Stratospheric Cloud Clusters
+        const cloudMat = new THREE.MeshStandardMaterial({ color: 0xf0f9ff, roughness: 0.9, transparent: true, opacity: 0.72 });
+        for (let c = 0; c < 12; c++) {
+          const cGroup = new THREE.Group();
+          const ang = (c / 12) * Math.PI * 2;
+          const rad = 7.2 + (c % 3) * 3.0;
+          cGroup.position.set(Math.cos(ang) * rad, 0.4 + (c % 4) * 1.4, Math.sin(ang) * rad);
+          for (let b = 0; b < 3; b++) {
+            const puff = new THREE.Mesh(new THREE.SphereGeometry(0.9 + b * 0.2, 12, 10), cloudMat);
+            puff.position.set((b - 1) * 0.85, (b % 2) * 0.25, 0);
+            puff.scale.set(1.4, 0.55, 1.0);
+            cGroup.add(puff);
+          }
+          envGroup.add(cGroup);
+          envParticles.push({ mesh: cGroup, vy: 0, vx: 0.006, vz: 0.003, wrapX: 16 });
+        }
+
+      } else if (envKey === 'venus') {
+        container.style.background = 'radial-gradient(circle at 50% 40%, #92400e 0%, #451a03 55%, #1a0a02 100%)';
+        scene.fog.color.setHex(0x5c2d0c);
+        scene.fog.density = 0.032;
+        hemiLight.color.setHex(0xfde047); hemiLight.groundColor.setHex(0x451a03); hemiLight.intensity = 0.9;
+        keyLight.color.setHex(0xfef08a); keyLight.intensity = 1.55;
+        rimLight.color.setHex(0xf59e0b); rimLight.intensity = 1.25;
+        underFill.color.setHex(0xd97706); underFill.intensity = 0.85;
+        groundMat.color.setHex(0x2e1706); groundMat.roughness = 0.9;
+        gridHelper.visible = false;
+        ringMat.color.setHex(0xfbbf24); ringMat.opacity = 0.5;
+
+        // Sulfuric Amber Rocks & Swirling Atmospheric Dust
+        const vRockMat = new THREE.MeshStandardMaterial({ color: 0x45240b, roughness: 0.88 });
+        for (let i = 0; i < 12; i++) {
+          const ang = (i / 12) * Math.PI * 2;
+          const rad = 8.0 + (i % 3) * 2.2;
+          const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.85, 1), vRockMat);
+          rock.position.set(Math.cos(ang) * rad, 0.3, Math.sin(ang) * rad);
+          rock.scale.set(1.4, 0.65, 1.2);
+          envGroup.add(rock);
+        }
+        const dGeo = new THREE.SphereGeometry(0.055, 6, 6);
+        for (let i = 0; i < 60; i++) {
+          const dMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.45 });
+          const m = new THREE.Mesh(dGeo, dMat);
+          m.position.set((Math.random() - 0.5) * 20, 0.4 + Math.random() * 7, (Math.random() - 0.5) * 20);
+          envGroup.add(m);
+          envParticles.push({ mesh: m, vy: 0.003, vx: 0.022 + Math.random() * 0.015, vz: 0.008, wrapX: 11 });
+        }
+
+      } else if (envKey === 'deepsea') {
+        container.style.background = 'radial-gradient(circle at 50% 35%, #0a364d 0%, #041929 58%, #010810 100%)';
+        scene.fog.color.setHex(0x041d2e);
+        scene.fog.density = 0.034;
+        hemiLight.color.setHex(0x38bdf8); hemiLight.groundColor.setHex(0x02121f); hemiLight.intensity = 0.85;
+        keyLight.color.setHex(0x7dd3fc); keyLight.intensity = 1.35;
+        rimLight.color.setHex(0x2dd4bf); rimLight.intensity = 1.25;
+        underFill.color.setHex(0x06b6d4); underFill.intensity = 0.9;
+        groundMat.color.setHex(0x031521); groundMat.roughness = 0.82;
+        gridHelper.visible = false;
+        ringMat.color.setHex(0x22d3ee); ringMat.opacity = 0.45;
+
+        // Rising Bioluminescent Bubbles & Plankton
+        const bGeo = new THREE.SphereGeometry(0.065, 8, 8);
+        for (let i = 0; i < 65; i++) {
+          const isPlankton = i % 3 === 0;
+          const bMat = new THREE.MeshBasicMaterial({
+            color: isPlankton ? 0x2dd4bf : 0xbae6fd,
+            transparent: true,
+            opacity: isPlankton ? 0.75 : 0.42
+          });
+          const m = new THREE.Mesh(bGeo, bMat);
+          const sc = isPlankton ? 0.65 : (0.7 + Math.random() * 1.1);
+          m.scale.setScalar(sc);
+          m.position.set((Math.random() - 0.5) * 18, Math.random() * 8, (Math.random() - 0.5) * 18);
+          envGroup.add(m);
+          envParticles.push({ mesh: m, vy: 0.012 + Math.random() * 0.018, vx: (Math.random() - 0.5) * 0.005, vz: (Math.random() - 0.5) * 0.005, maxY: 9 });
+        }
+
+      } else {
+        // Default Hologram Studio
+        container.style.background = 'radial-gradient(circle at 50% 42%, #142033 0%, #090d14 62%, #05070b 100%)';
+        scene.fog.color.setHex(0x090e17);
+        scene.fog.density = 0.022;
+        hemiLight.color.setHex(0x8ecae6); hemiLight.groundColor.setHex(0x1a1f29); hemiLight.intensity = 0.75;
+        keyLight.color.setHex(0xfff1e0); keyLight.intensity = 1.55;
+        rimLight.color.setHex(0x38bdf8); rimLight.intensity = 1.05;
+        underFill.color.setHex(0x14b8a6); underFill.intensity = 0.55;
+        groundMat.color.setHex(0x0b111b); groundMat.roughness = 0.85;
+        gridHelper.visible = true;
+        ringMat.color.setHex(0x2dd4bf); ringMat.opacity = 0.35;
+      }
+    }
+
+    // =========================================================================
+    // 3. Procedural Reptilian / Kaiju Skin Texture Generator
+    // =========================================================================
+    function createReptileTextures(primaryHex, secondaryHex, bellyHex, seedVal) {
+      const size = 512;
+      const colorCanvas = document.createElement('canvas');
+      colorCanvas.width = size; colorCanvas.height = size;
+      const cCtx = colorCanvas.getContext('2d');
+
+      const bumpCanvas = document.createElement('canvas');
+      bumpCanvas.width = size; bumpCanvas.height = size;
+      const bCtx = bumpCanvas.getContext('2d');
+
+      const rng = mulberry32(seedVal + 99);
+
+      // Base gradient
+      const grad = cCtx.createLinearGradient(0, 0, 0, size);
+      grad.addColorStop(0, primaryHex);
+      grad.addColorStop(0.65, secondaryHex);
+      grad.addColorStop(1, bellyHex);
+      cCtx.fillStyle = grad;
+      cCtx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = '#404040';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Organic Voronoi-like / Reptile Osteoderm Scales
+      const cols = 22;
+      const rows = 22;
+      const cellW = size / cols;
+      const cellH = size / rows;
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const cx = (c + 0.5 + (rng() - 0.5) * 0.45) * cellW;
+          const cy = (r + 0.5 + (rng() - 0.5) * 0.45) * cellH;
+          const rad = (0.36 + rng() * 0.22) * cellW;
+
+          // Scale bump
+          const bGrad = bCtx.createRadialGradient(cx - rad * 0.15, cy - rad * 0.15, rad * 0.1, cx, cy, rad);
+          bGrad.addColorStop(0, '#f0f0f0');
+          bGrad.addColorStop(0.7, '#9a9a9a');
+          bGrad.addColorStop(1, '#252525');
+          bCtx.fillStyle = bGrad;
+          bCtx.beginPath();
+          bCtx.ellipse(cx, cy, rad, rad * (0.8 + rng() * 0.35), rng() * Math.PI, 0, Math.PI * 2);
+          bCtx.fill();
+
+          // Subtle scale tinting
+          const shade = rng() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.14)';
+          cCtx.fillStyle = shade;
+          cCtx.beginPath();
+          cCtx.ellipse(cx, cy, rad * 0.92, rad * 0.85, rng() * Math.PI, 0, Math.PI * 2);
+          cCtx.fill();
+        }
+      }
+
+      // Tiger/Kaiju skin creases & stripes
+      for (let i = 0; i < 18; i++) {
+        const y = rng() * size;
+        cCtx.strokeStyle = 'rgba(0, 0, 0, 0.16)';
+        cCtx.lineWidth = 2 + rng() * 5;
+        cCtx.beginPath();
+        cCtx.moveTo(0, y);
+        cCtx.bezierCurveTo(size * 0.33, y + (rng() - 0.5) * 40, size * 0.66, y + (rng() - 0.5) * 40, size, y + (rng() - 0.5) * 20);
+        cCtx.stroke();
+      }
+
+      const colorTex = new THREE.CanvasTexture(colorCanvas);
+      colorTex.wrapS = colorTex.wrapT = THREE.RepeatWrapping;
+      colorTex.repeat.set(2, 2);
+
+      const bumpTex = new THREE.CanvasTexture(bumpCanvas);
+      bumpTex.wrapS = bumpTex.wrapT = THREE.RepeatWrapping;
+      bumpTex.repeat.set(2, 2);
+
+      return { colorTex, bumpTex };
+    }
+
+    // =========================================================================
+    // 4. Organic Geometry Helpers
+    // =========================================================================
+    function sculptSphere(rx, ry, rz, wSeg = 20, hSeg = 16, taperFn = null) {
+      const geo = new THREE.SphereGeometry(1, wSeg, hSeg);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        let x = pos.getX(i);
+        let y = pos.getY(i);
+        let z = pos.getZ(i);
+        if (taperFn) {
+          const res = taperFn(x, y, z);
+          x = res[0]; y = res[1]; z = res[2];
+        }
+        pos.setXYZ(i, x * rx, y * ry, z * rz);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createCurvedLimbSegment(rTop, rBot, length, curveX = 0, curveZ = 0, segs = 12) {
+      const geo = new THREE.CylinderGeometry(rTop, rBot, length, 16, segs);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const t = (y + length / 2) / length; // 0 bottom -> 1 top
+        const bulge = 1 + Math.sin(t * Math.PI) * 0.14;
+        const x = pos.getX(i) * bulge + Math.sin(t * Math.PI) * curveX;
+        const z = pos.getZ(i) * bulge + Math.sin(t * Math.PI) * curveZ;
+        pos.setXYZ(i, x, y, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    function createDorsalFinGeo(height, width, thickness) {
+      const shape = new THREE.Shape();
+      shape.moveTo(0, 0);
+      shape.lineTo(-width * 0.45, height * 0.32);
+      shape.lineTo(-width * 0.25, height * 0.68);
+      shape.lineTo(0, height);
+      shape.lineTo(width * 0.28, height * 0.72);
+      shape.lineTo(width * 0.5, height * 0.35);
+      shape.lineTo(width * 0.35, 0);
+      shape.closePath();
+
+      const extrudeSettings = {
+        steps: 1,
+        depth: thickness,
+        bevelEnabled: true,
+        bevelThickness: thickness * 0.45,
+        bevelSize: thickness * 0.4,
+        bevelSegments: 2
+      };
+      const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+      geo.center();
+      return geo;
+    }
+
+    function createClaw(length, radius, mat) {
+      const geo = new THREE.ConeGeometry(radius, length, 10);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        // Float32 cone endpoints can fall slightly below -length/2.
+        // Clamp before fractional powers to prevent NaN vertices at the claw base.
+        const t = Math.max(0, Math.min(1, (y + length / 2) / length));
+        pos.setZ(i, pos.getZ(i) + Math.pow(t, 1.8) * length * 0.28);
+      }
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      return mesh;
+    }
+
+    // =========================================================================
+    // 5. Monster Puzzle System State
+    // =========================================================================
+    const monsterRoot = new THREE.Group();
+    scene.add(monsterRoot);
+
+    const ghostRoot = new THREE.Group();
+    ghostRoot.visible = false;
+    scene.add(ghostRoot);
+
+    const particleGroup = new THREE.Group();
+    scene.add(particleGroup);
+
+    let puzzleParts = []; // { id, name, group, ghostMesh, targetPos, targetQuat, scatterPos, scatterQuat, placed, glowMeshes }
+    let activeSpecies = 'godzilla';
+    let currentSeed = 1042;
+    let gameState = 'ASSEMBLED'; // 'ASSEMBLED' | 'EXPLODING' | 'PUZZLE' | 'ASSEMBLING'
+    let puzzleStartTime = 0;
+    let dorsalGlowMat = null;
+    let eyeGlowMat = null;
+    const particles = [];
+
+    function clearCurrentMonster() {
+      draggedPart = null;
+      hoveredPart = null;
+      controls.enabled = true;
+      if (typeof guideLine !== 'undefined') guideLine.visible = false;
+      while (monsterRoot.children.length > 0) monsterRoot.remove(monsterRoot.children[0]);
+      while (ghostRoot.children.length > 0) ghostRoot.remove(ghostRoot.children[0]);
+      puzzleParts = [];
+      dorsalGlowMat = null;
+      eyeGlowMat = null;
+    }
+
+    function buildMonster(speciesChoice, seed) {
+      clearCurrentMonster();
+      const rng = mulberry32(seed);
+
+      let resolvedSpecies = speciesChoice;
+      if (speciesChoice === 'random') {
+        const list = ['godzilla', 'trex', 'ghidorah', 'orochi', 'yinglong', 'mosasaurus', 'plesiosaurus', 'pterodactyl'];
+        resolvedSpecies = list[Math.floor(rng() * list.length)];
+      }
+      activeSpecies = resolvedSpecies;
+      const isMarine = ['mosasaurus', 'plesiosaurus'].includes(resolvedSpecies);
+      const isPterosaur = resolvedSpecies === 'pterodactyl';
+      const isLongNeck = resolvedSpecies === 'plesiosaurus';
+      const isGodzilla = resolvedSpecies === 'godzilla';
+      const isGhidorah = resolvedSpecies === 'ghidorah';
+      const isOrochi = resolvedSpecies === 'orochi';
+      const isYinglong = resolvedSpecies === 'yinglong';
+
+      // Procedural Palette
+      let primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex;
+      if (isMarine || isPterosaur) {
+        const palettes = isPterosaur
+          ? [['#683525', '#a15c36', '#d6a66a', 0xe49a50, 0xffcf54], ['#40304f', '#725176', '#b88e9c', 0xc28cf0, 0xffb83d]]
+          : [['#103d48', '#286976', '#86b8b7', 0x43d9dd, 0xffc447], ['#182e50', '#355d85', '#a3bed0', 0x58bcff, 0xff933d]];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = palettes[Math.floor(rng() * palettes.length)];
+      } else if (isGhidorah) {
+        const palettes = [
+          ['#b45309', '#d97706', '#fbbf24', 0xfde047, 0xef4444], // Classic Golden King Ghidorah
+          ['#92400e', '#ca8a04', '#fde047', 0xfef08a, 0x38bdf8], // Astral Gold
+          ['#78350f', '#b45309', '#f59e0b', 0xfbbf24, 0xf97316]  // Ancient Bronze Emperor
+        ];
+        const p = palettes[Math.floor(rng() * palettes.length)];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = p;
+      } else if (isOrochi) {
+        const palettes = [
+          ['#1e1b2e', '#4c1d95', '#991b1b', 0xef4444, 0xf87171], // Obsidian & Crimson Orochi
+          ['#0f2922', '#134e4a', '#7f1d1d', 0xf43f5e, 0xfbbf24], // Jade Serpent & Blood Crest
+          ['#27172b', '#581c87', '#9f1239', 0xc084fc, 0xfef08a]  // Venom Violet Orochi
+        ];
+        const p = palettes[Math.floor(rng() * palettes.length)];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = p;
+      } else if (isYinglong) {
+        const palettes = [
+          ['#0f766e', '#0d9488', '#fde047', 0x5eead4, 0xfef08a], // Imperial Jade & Gold Yinglong
+          ['#1d4ed8', '#0284c7', '#fbbf24', 0x38bdf8, 0xfde047], // Celestial Azure Dragon
+          ['#065f46', '#059669', '#fcd34d', 0x34d399, 0xfef08a]  // Emerald Cloud Dragon
+        ];
+        const p = palettes[Math.floor(rng() * palettes.length)];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = p;
+      } else if (isGodzilla) {
+        const palettes = [
+          ['#1e293b', '#273647', '#384b61', 0x38bdf8, 0x38bdf8], // Classic Atomic Blue
+          ['#222629', '#343a40', '#495057', 0xf97316, 0xfbbf24], // Burning Kaiju
+          ['#1b2e28', '#253f36', '#36594d', 0x2dd4bf, 0xfef08a]  // Deep Sea Emerald
+        ];
+        const p = palettes[Math.floor(rng() * palettes.length)];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = p;
+      } else {
+        const palettes = [
+          ['#4a442d', '#6b5b3e', '#8c7a5b', 0x5c4d32, 0xfbbf24], // Classic Ochre T-Rex
+          ['#3d2c2e', '#5a3a3d', '#7a5255', 0x452729, 0xf97316], // Crimson Rex
+          ['#2f3e2e', '#465945', '#687a60', 0x2b382a, 0xfacc15]  // Jungle Rex
+        ];
+        const p = palettes[Math.floor(rng() * palettes.length)];
+        [primaryHex, secondaryHex, bellyHex, spineColorHex, eyeColorHex] = p;
+      }
+
+      const { colorTex, bumpTex } = createReptileTextures(primaryHex, secondaryHex, bellyHex, seed);
+
+      const skinMat = new THREE.MeshStandardMaterial({
+        map: colorTex,
+        bumpMap: bumpTex,
+        bumpScale: 0.08,
+        roughness: (isGhidorah || isYinglong) ? 0.36 : 0.68,
+        metalness: isGhidorah ? 0.58 : (isYinglong ? 0.35 : 0.08)
+      });
+
+      const bellyMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(bellyHex),
+        bumpMap: bumpTex,
+        bumpScale: 0.04,
+        roughness: 0.72,
+        metalness: 0.05
+      });
+
+      const clawMat = new THREE.MeshStandardMaterial({
+        color: 0xd6d3c9, roughness: 0.32, metalness: 0.12
+      });
+
+      const toothMat = new THREE.MeshStandardMaterial({
+        color: 0xf5f5f0, roughness: 0.25, metalness: 0.05
+      });
+
+      eyeGlowMat = new THREE.MeshStandardMaterial({
+        color: eyeColorHex, emissive: eyeColorHex, emissiveIntensity: 1.4, roughness: 0.2
+      });
+
+      dorsalGlowMat = new THREE.MeshStandardMaterial({
+        color: isGodzilla ? 0x1e293b : new THREE.Color(spineColorHex),
+        emissive: isGodzilla ? spineColorHex : 0x000000,
+        emissiveIntensity: isGodzilla ? 0.65 : 0,
+        roughness: 0.35,
+        metalness: 0.2
+      });
+
+      // Open, sculpted jaws with exposed interlocking teeth, shared by every species.
+      function addFierceMouth(g, width, length, eyeX, eyeY) {
+        const cavityMat = new THREE.MeshStandardMaterial({ color: 0x18070d, roughness: 0.95 });
+        const gumMat = new THREE.MeshStandardMaterial({ color: 0x65252e, roughness: 0.65 });
+        const pupilMat = new THREE.MeshStandardMaterial({ color: 0x080405 });
+        const mouth = new THREE.Group();
+        g.add(mouth);
+        const upperY = -0.10;
+        const lowerY = -0.48;
+        const centerZ = length * 0.52;
+        const depth = length * 0.46;
+        const throat = new THREE.Mesh(sculptSphere(width * 0.82, 0.23, length * 0.20), cavityMat);
+        throat.position.set(0, -0.26, length * 0.20);
+        mouth.add(throat);
+        const jaw = new THREE.Mesh(sculptSphere(width * 1.10, 0.13, depth * 1.12), skinMat);
+        jaw.position.set(0, lowerY - 0.08, centerZ);
+        mouth.add(jaw);
+        // Solid rear cheek plates physically overlap skull and mandible.
+        // The front edge slopes back toward the jaw, leaving the fangs exposed.
+        [-1, 1].forEach(side => {
+          const outline = new THREE.Shape();
+          outline.moveTo(-length * 0.12, 0.10);
+          outline.lineTo(length * 0.40, 0.06);
+          outline.lineTo(length * 0.47, -0.16);
+          outline.lineTo(length * 0.36, lowerY - 0.12);
+          outline.lineTo(length * 0.06, lowerY - 0.14);
+          outline.lineTo(-length * 0.12, -0.23);
+          outline.closePath();
+          const thickness = width * 0.64;
+          const cheekGeo = new THREE.ExtrudeGeometry(outline, {
+            depth: thickness, bevelEnabled: true,
+            bevelThickness: 0.035, bevelSize: 0.035, bevelSegments: 3, steps: 1
+          });
+          // Shape X is head depth; extrusion Z is head width.
+          cheekGeo.rotateY(-Math.PI / 2);
+          cheekGeo.translate(side * width * 0.76 + thickness / 2, 0, 0);
+          const cheek = new THREE.Mesh(cheekGeo, skinMat);
+          cheek.name = 'solid-skull-to-jaw-cheek';
+          mouth.add(cheek);
+        });
+        [upperY, lowerY].forEach((y, row) => {
+          const gum = new THREE.Mesh(sculptSphere(width, 0.055, depth), gumMat);
+          gum.position.set(0, y, centerZ);
+          mouth.add(gum);
+          // A horseshoe follows the outer gum edge so teeth remain visible from the front and sides.
+          const count = 15;
+          for (let i = 0; i < count; i++) {
+            const a = -Math.PI / 2 + i * Math.PI / (count - 1);
+            const fang = i === 3 || i === 11;
+            const height = (fang ? 0.27 : 0.16 + 0.025 * (i % 2)) * Math.min(1.15, width / 0.25);
+            const radius = (fang ? 0.052 : 0.035) * Math.min(1.15, width / 0.25);
+            const tooth = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 8), toothMat);
+            tooth.position.set(Math.sin(a) * width * 0.94, y + (row === 0 ? -1 : 1) * height * 0.44,
+              centerZ + Math.cos(a) * depth * 0.94 + (row === 1 ? -0.025 : 0));
+            tooth.rotation.x = row === 0 ? Math.PI : 0;
+            tooth.name = row === 0 ? 'upper-sharp-tooth' : 'lower-sharp-tooth';
+            mouth.add(tooth);
+          }
+        });
+        [-1, 1].forEach(side => {
+          const brow = new THREE.Mesh(sculptSphere(0.13, 0.075, 0.23), skinMat);
+          brow.position.set(side * eyeX, eyeY + 0.065, 0.15);
+          brow.rotation.z = side * 0.36;
+          brow.rotation.x = -0.18;
+          g.add(brow);
+          const pupil = new THREE.Mesh(sculptSphere(0.018, 0.043, 0.022), pupilMat);
+          pupil.position.set(side * (eyeX + 0.035), eyeY, 0.215);
+          g.add(pupil);
+        });
+      }
+
+      // Proportions with slight procedural variation
+      const scaleMod = 0.94 + rng() * 0.12;
+      const spineScale = isGodzilla ? (0.9 + rng() * 0.25) : 0.7;
+      const postureTilt = isGodzilla ? -0.25 : -0.62; // Godzilla upright, T-Rex more horizontal
+
+      // Helper to register an anatomical puzzle part
+      function registerPart(id, name, pos, rotEuler, buildFn) {
+        const group = new THREE.Group();
+        group.position.copy(pos);
+        group.rotation.copy(rotEuler);
+        buildFn(group);
+
+        // Enable shadows & tag all child meshes with partId
+        group.traverse(obj => {
+          if (obj.isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+            obj.userData.partId = id;
+          }
+        });
+        monsterRoot.add(group);
+
+        // Create Ghost Silhouette clone
+        const ghostGroup = new THREE.Group();
+        ghostGroup.position.copy(pos);
+        ghostGroup.rotation.copy(rotEuler);
+        const ghostMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.14,
+          wireframe: false,
+          depthWrite: false
+        });
+        const wireMat = new THREE.MeshBasicMaterial({
+          color: 0x2dd4bf,
+          transparent: true,
+          opacity: 0.22,
+          wireframe: true,
+          depthWrite: false
+        });
+
+        group.traverse(obj => {
+          if (obj.isMesh) {
+            const gMesh = new THREE.Mesh(obj.geometry, ghostMat.clone());
+            gMesh.position.copy(obj.position);
+            gMesh.rotation.copy(obj.rotation);
+            gMesh.scale.copy(obj.scale);
+            // Apply parent chain offset if nested
+            if (obj.parent !== group) {
+              obj.updateWorldMatrix(true, false);
+              group.updateWorldMatrix(true, false);
+              const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+              const rel = new THREE.Matrix4().multiplyMatrices(inv, obj.matrixWorld);
+              gMesh.position.setFromMatrixPosition(rel);
+              gMesh.quaternion.setFromRotationMatrix(rel);
+              gMesh.scale.setFromMatrixScale(rel);
+            }
+            ghostGroup.add(gMesh);
+
+            const wMesh = new THREE.Mesh(obj.geometry, wireMat.clone());
+            wMesh.position.copy(gMesh.position);
+            wMesh.quaternion.copy(gMesh.quaternion);
+            wMesh.scale.copy(gMesh.scale);
+            ghostGroup.add(wMesh);
+          }
+        });
+        ghostRoot.add(ghostGroup);
+
+        puzzleParts.push({
+          id, name, group,
+          ghostGroup,
+          targetPos: pos.clone(),
+          targetQuat: new THREE.Quaternion().setFromEuler(rotEuler),
+          scatterPos: new THREE.Vector3(),
+          scatterQuat: new THREE.Quaternion(),
+          placed: true
+        });
+      }
+
+      // Generic Spline Limb / Tail / Neck Geometry Builder
+      function createSplineLimbGeo(curve, uStart, uEnd, radiusFn, pivotWorld, lenSegs = 16, radSegs = 18) {
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+        const worldUp = new THREE.Vector3(0, 1, 0);
+        const samples = [];
+        const rStart = radiusFn(uStart);
+        const rEnd = radiusFn(uEnd);
+        const pStart = curve.getPointAt(uStart);
+        const tStart = curve.getTangentAt(uStart).normalize();
+        const pEnd = curve.getPointAt(uEnd);
+        const tEnd = curve.getTangentAt(uEnd).normalize();
+
+        samples.push({ p: pStart.clone().addScaledVector(tStart, -rStart * 0.25), t: tStart, r: 0.01, u: uStart });
+        samples.push({ p: pStart.clone().addScaledVector(tStart, -rStart * 0.12), t: tStart, r: rStart * 0.72, u: uStart });
+        for (let i = 0; i <= lenSegs; i++) {
+          const u = uStart + (uEnd - uStart) * (i / lenSegs);
+          samples.push({ p: curve.getPointAt(u), t: curve.getTangentAt(u).normalize(), r: radiusFn(u), u });
+        }
+        samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.12), t: tEnd, r: rEnd * 0.72, u: uEnd });
+        samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.25), t: tEnd, r: 0.01, u: uEnd });
+
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          let binorm = new THREE.Vector3().crossVectors(s.t, worldUp);
+          if (binorm.lengthSq() < 0.001) binorm = new THREE.Vector3(1, 0, 0);
+          binorm.normalize();
+          const norm = new THREE.Vector3().crossVectors(binorm, s.t).normalize();
+          const vCoord = (s.u - uStart) / (uEnd - uStart);
+          for (let j = 0; j <= radSegs; j++) {
+            const theta = (j / radSegs) * Math.PI * 2;
+            const cos = Math.cos(theta), sin = Math.sin(theta);
+            positions.push(
+              s.p.x - pivotWorld.x + (binorm.x * cos + norm.x * sin) * s.r,
+              s.p.y - pivotWorld.y + (binorm.y * cos + norm.y * sin) * s.r,
+              s.p.z - pivotWorld.z + (binorm.z * cos + norm.z * sin) * s.r
+            );
+            uvs.push(j / radSegs, vCoord);
+          }
+        }
+        const stride = radSegs + 1;
+        for (let i = 0; i < samples.length - 1; i++) {
+          for (let j = 0; j < radSegs; j++) {
+            const a = i * stride + j, b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1), d = i * stride + (j + 1);
+            indices.push(a, b, d, b, c, d);
+          }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      }
+
+      if (isMarine || isPterosaur) {
+        // Twelve anatomical pieces use the existing ghost, drag and assembly system.
+        const V = (x, y, z) => new THREE.Vector3(x, y, z);
+        const rot = new THREE.Euler();
+        const bodyY = isPterosaur ? 3.1 : 2.25;
+        const bodyW = isPterosaur ? 0.48 : (isLongNeck ? 0.83 : 0.70);
+        const bodyH = isPterosaur ? 0.50 : 0.53;
+        const ellipsoid = (g, rx, ry, rz, x=0, y=0, z=0, mat=skinMat) => {
+          const mesh = new THREE.Mesh(sculptSphere(rx, ry, rz), mat);
+          mesh.position.set(x,y,z); g.add(mesh); return mesh;
+        };
+        for (let i=0; i<3; i++) {
+          registerPart('new_body_'+i, ['前胸','腹軀','後軀'][i], V(0,bodyY,0.65-i*0.68), rot, g => {
+            ellipsoid(g,bodyW*(i===1?1:0.88),bodyH,0.72);
+            ellipsoid(g,bodyW*0.77,0.13,0.60,0,-bodyH*0.83,0,bellyMat);
+          });
+        }
+        const neckPoints = isLongNeck
+          ? [V(0,bodyY,1.05),V(0,2.65,1.65),V(0,3.55,2.05),V(0,4.45,2.45)]
+          : isPterosaur
+          ? [V(0,bodyY,0.95),V(0,3.5,1.15),V(0,3.95,1.35),V(0,4.15,1.60)]
+          : [V(0,bodyY,1.0),V(0,2.30,1.35),V(0,2.38,1.70),V(0,2.40,2.0)];
+        const neckCurve = new THREE.CatmullRomCurve3(neckPoints);
+        for (let i=0;i<2;i++) {
+          const lo=i*0.48, hi=i===0?0.54:1;
+          const pivot=neckCurve.getPointAt((lo+hi)/2);
+          registerPart('new_neck_'+i, i===0?'頸根':'前頸',pivot,rot,g=>{
+            g.add(new THREE.Mesh(createSplineLimbGeo(neckCurve,lo,hi,u=>(isLongNeck?0.32:0.38)-u*0.10,pivot,18,14),skinMat));
+          });
+        }
+        registerPart('new_head','頭顱與利齒下顎',neckPoints[3],rot,g=>{
+          const w=isPterosaur?0.30:(isLongNeck?0.32:0.47);
+          const len=isPterosaur?1.50:(isLongNeck?0.72:1.22);
+          ellipsoid(g,w,0.32,0.45,0,0.05,0);
+          const snout=ellipsoid(g,w*0.78,0.19,len*0.57,0,0.02,len*0.45);
+          if(isPterosaur) {
+            // A tapered beak and swept cranial crest distinguish the flying species.
+            const pos=snout.geometry.attributes.position;
+            for(let i=0;i<pos.count;i++) {
+              const t=(pos.getZ(i)/(len*0.57)+1)*0.5;
+              pos.setX(i,pos.getX(i)*(1-t*0.85));
+            }
+            snout.geometry.computeVertexNormals();
+            const crest=new THREE.Mesh(new THREE.ConeGeometry(0.22,0.95,4),skinMat);
+            crest.position.set(0,0.43,-0.30); crest.rotation.x=-0.75; crest.scale.x=0.35; g.add(crest);
+          }
+          [-1,1].forEach(side=>{
+            const eye=new THREE.Mesh(new THREE.SphereGeometry(0.075,12,10),eyeGlowMat);
+            eye.position.set(side*w*0.86,0.16,0.18); eye.scale.y=0.62;g.add(eye);
+          });
+          const mouth=new THREE.Group();
+          if(isPterosaur) mouth.scale.set(0.85,0.72,1);
+          g.add(mouth);
+          addFierceMouth(mouth,w*0.72,len,w*0.86,0.16);
+        });
+        [-1,1].forEach(side=>{
+          for(let pair=0;pair<2;pair++) {
+            const anchor=V(side*bodyW*0.72,bodyY-0.10,pair===0?0.55:-0.72);
+            registerPart('new_appendage_'+side+'_'+pair,
+              (side<0?'左':'右')+(isPterosaur?(pair===0?'膜翼':'後爪'):(pair===0?'前鰭':'後鰭')),anchor,rot,g=>{
+              if(isPterosaur && pair===0) {
+                const points=[V(0,0,0),V(side*1.2,0.60,0.1),V(side*3.65,0.45,-0.30),V(side*2.25,-0.05,-0.75),V(side*0.75,-0.15,-1.18),V(0,-0.10,-0.65)];
+                const geo=new THREE.BufferGeometry();
+                geo.setAttribute('position',new THREE.Float32BufferAttribute(points.flatMap(p=>[p.x,p.y,p.z]),3));
+                geo.setAttribute('uv',new THREE.Float32BufferAttribute([0,1,.3,1,1,1,.7,.4,.2,0,0,0],2));
+                geo.setIndex([0,1,2,0,2,3,0,3,4,0,4,5]);geo.computeVertexNormals();
+                const membrane=skinMat.clone(); membrane.side=THREE.DoubleSide;membrane.roughness=0.85;
+                g.add(new THREE.Mesh(geo,membrane));
+                [[0,1,2],[0,3],[0,4],[0,5]].forEach(ids=>{
+                  const curve=new THREE.CatmullRomCurve3(ids.map(i=>points[i]));
+                  g.add(new THREE.Mesh(new THREE.TubeGeometry(curve,16,0.045,8,false),bellyMat));
+                });
+              } else if(isPterosaur) {
+                const leg=ellipsoid(g,0.12,0.48,0.14,side*0.12,-0.33,0);
+                leg.rotation.z=side*0.28;
+                ellipsoid(g,0.19,0.09,0.26,side*0.22,-0.72,0.13);
+                for(let c=-1;c<=1;c++) {
+                  const claw=createClaw(0.22,0.035,clawMat);
+                  claw.position.set(side*0.22+c*0.10,-0.73,0.33);claw.rotation.x=1.4;g.add(claw);
+                }
+              } else {
+                const fin=ellipsoid(g,0.93,0.12,0.32,side*0.68,-0.13,-0.22);
+                fin.rotation.y=side*0.35;fin.rotation.z=side*-0.16;
+                ellipsoid(g,0.28,0.23,0.32,side*0.05,0,0);
+              }
+            });
+          }
+        });
+        const tailEnd=isPterosaur?-2.0:(isLongNeck?-2.8:-4.0);
+        const tailCurve=new THREE.CatmullRomCurve3([V(0,bodyY,-1.05),V(0,bodyY-0.08,-1.65),V(0.24,bodyY-0.05,(tailEnd-1.65)/2),V(0.38,bodyY+0.15,tailEnd)]);
+        for(let i=0;i<2;i++) {
+          const lo=i*0.48,hi=i===0?0.55:1,pivot=tailCurve.getPointAt((lo+hi)/2);
+          registerPart('new_tail_'+i,i===0?'尾根':'尾尖與尾鰭',pivot,rot,g=>{
+            g.add(new THREE.Mesh(createSplineLimbGeo(tailCurve,lo,hi,u=>(isPterosaur?0.20:0.44)*(1-u*0.94),pivot,16,14),skinMat));
+            if(i===1 && !isLongNeck && !isPterosaur) {
+              const tip=tailCurve.getPointAt(0.88).sub(pivot);
+              const finShape=new THREE.Shape();finShape.moveTo(0,0);finShape.lineTo(-0.55,0.85);finShape.lineTo(0.10,0.50);finShape.lineTo(0.25,0);finShape.lineTo(0.05,-0.72);finShape.lineTo(-0.48,-0.92);finShape.closePath();
+              const fin=new THREE.Mesh(new THREE.ExtrudeGeometry(finShape,{depth:0.08,bevelEnabled:false}),skinMat);
+              fin.rotation.y=Math.PI/2;fin.position.copy(tip);g.add(fin);
+            }
+          });
+        }
+      } else if (isGhidorah) {
+        // =====================================================================
+        // KING GHIDORAH (THREE-HEADED GOLDEN DRAGON) BUILDER (14 PARTS)
+        // =====================================================================
+        const hornMat = new THREE.MeshStandardMaterial({
+          color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.25, roughness: 0.28, metalness: 0.72
+        });
+        const wingMembraneMat = new THREE.MeshStandardMaterial({
+          color: 0xd97706, emissive: 0x78350f, emissiveIntensity: 0.2,
+          roughness: 0.45, metalness: 0.35, side: THREE.DoubleSide, transparent: true, opacity: 0.92
+        });
+
+        // 1. Lower Torso / Pelvis
+        registerPart('torso_lower', '下軀幹與骨盆 (Pelvis)', new THREE.Vector3(0, 2.25, -0.1), new THREE.Euler(-0.18, 0, 0), g => {
+          const pelvis = new THREE.Mesh(sculptSphere(0.88 * scaleMod, 0.85, 0.92), skinMat);
+          g.add(pelvis);
+          const belly = new THREE.Mesh(sculptSphere(0.68 * scaleMod, 0.70, 0.45), bellyMat);
+          belly.position.set(0, -0.05, 0.52);
+          g.add(belly);
+        });
+
+        // 2. Upper Torso / Armored Chest
+        registerPart('torso_upper', '上軀幹與龍胸甲 (Dragon Chest)', new THREE.Vector3(0, 3.35, 0.25), new THREE.Euler(-0.22, 0, 0), g => {
+          const chest = new THREE.Mesh(sculptSphere(0.95 * scaleMod, 0.96, 0.88, 22, 18, (x, y, z) => [x * (1 + y * 0.22), y, z]), skinMat);
+          g.add(chest);
+          for (let i = 0; i < 4; i++) {
+            const plate = new THREE.Mesh(sculptSphere(0.62, 0.18, 0.36), bellyMat);
+            plate.position.set(0, -0.35 + i * 0.25, 0.66 - i * 0.04);
+            g.add(plate);
+          }
+        });
+
+        // 3-8. Three Sinuous Necks & Three Horned Dragon Heads (Left, Center, Right)
+        const headConfigs = [
+          { key: 'l', label: '左', side: -1, neckTop: new THREE.Vector3(-1.35, 5.55, 1.05), headPos: new THREE.Vector3(-1.45, 5.65, 1.25), yaw: -0.28, pitch: 0.12 },
+          { key: 'c', label: '中', side: 0,  neckTop: new THREE.Vector3(0.0,  6.05, 1.25), headPos: new THREE.Vector3(0.0,  6.15, 1.48), yaw: 0.0,   pitch: 0.06 },
+          { key: 'r', label: '右', side: 1,  neckTop: new THREE.Vector3(1.35,  5.55, 1.05), headPos: new THREE.Vector3(1.45,  5.65, 1.25), yaw: 0.28,  pitch: 0.12 }
+        ];
+
+        headConfigs.forEach(cfg => {
+          const neckCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(cfg.side * 0.42, 3.85, 0.42),
+            new THREE.Vector3(cfg.side * 0.95, 4.55, 0.15),
+            new THREE.Vector3(cfg.side * 1.32, 5.15, 0.65),
+            cfg.neckTop
+          ]);
+          const neckRadius = u => (0.36 - u * 0.14) * scaleMod;
+          const neckPivot = neckCurve.getPointAt(0.5);
+
+          registerPart(`neck_${cfg.key}`, `${cfg.label}龍頸 (${cfg.label} Neck)`, neckPivot, new THREE.Euler(0, 0, 0), g => {
+            const nMesh = new THREE.Mesh(createSplineLimbGeo(neckCurve, 0, 1, neckRadius, neckPivot, 16, 16), skinMat);
+            g.add(nMesh);
+            for (let i = 0; i < 4; i++) {
+              const u = 0.2 + i * 0.22;
+              const p = neckCurve.getPointAt(u);
+              const spike = new THREE.Mesh(createDorsalFinGeo(0.24, 0.18, 0.04), hornMat);
+              spike.position.set(p.x - neckPivot.x, p.y - neckPivot.y + 0.15, p.z - neckPivot.z - 0.22);
+              spike.rotation.y = Math.PI / 2;
+              g.add(spike);
+            }
+          });
+
+          registerPart(`head_${cfg.key}`, `${cfg.label}龍頭 (${cfg.label} Head)`, cfg.headPos, new THREE.Euler(cfg.pitch, cfg.yaw, 0), g => {
+            const hw = 0.38;
+            const cranium = new THREE.Mesh(sculptSphere(hw, 0.34, 0.48), skinMat);
+            cranium.position.set(0, 0.05, -0.05);
+            g.add(cranium);
+
+            const snout = new THREE.Mesh(sculptSphere(hw * 0.68, 0.25, 0.62, 16, 12, (x, y, z) => {
+              const t = (z + 1) * 0.5;
+              return [x * (1 - t * 0.4), y * (1 - t * 0.25), z];
+            }), skinMat);
+            snout.position.set(0, 0.06, 0.45);
+            g.add(snout);
+
+            // Crown Horns & Side Horns (Iconic Ghidorah Crescent Crest)
+            [-1, 1].forEach(s => {
+              const mainHorn = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.68, 8), hornMat);
+              mainHorn.position.set(s * 0.22, 0.36, -0.26);
+              mainHorn.rotation.x = -0.82;
+              mainHorn.rotation.z = s * -0.28;
+              g.add(mainHorn);
+
+              const cheekHorn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.45, 7), hornMat);
+              cheekHorn.position.set(s * 0.34, 0.12, -0.22);
+              cheekHorn.rotation.x = -1.1;
+              cheekHorn.rotation.z = s * -0.45;
+              g.add(cheekHorn);
+
+              const eye = new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 10), eyeGlowMat);
+              eye.position.set(s * 0.27, 0.16, 0.14);
+              eye.scale.y = 0.62;
+          g.add(eye);
+            });
+            const centerHorn = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.52, 8), hornMat);
+            centerHorn.position.set(0, 0.38, -0.22);
+            centerHorn.rotation.x = -0.68;
+            g.add(centerHorn);
+
+            addFierceMouth(g, 0.23, 0.94, 0.27, 0.16);
+          });
+        });
+
+        // 9 & 10. Giant Golden Bat Wings (Left & Right)
+        [-1, 1].forEach(side => {
+          const isLeft = side > 0;
+          const wingPos = new THREE.Vector3(side * 0.85, 3.65, -0.25);
+          registerPart(isLeft ? 'wing_l' : 'wing_r', isLeft ? '左巨翼 (Left Wing)' : '右巨翼 (Right Wing)', wingPos, new THREE.Euler(0.15, side * -0.25, side * 0.18), g => {
+            const wShape = new THREE.Shape();
+            wShape.moveTo(0, 0);
+            wShape.lineTo(side * 1.4, 1.85);
+            wShape.lineTo(side * 3.6, 2.35);
+            wShape.lineTo(side * 4.2, 1.15);
+            wShape.quadraticCurveTo(side * 3.1, 0.65, side * 2.8, -0.35);
+            wShape.quadraticCurveTo(side * 1.9, -0.45, side * 1.5, -1.05);
+            wShape.quadraticCurveTo(side * 0.7, -0.85, 0, -1.25);
+            wShape.closePath();
+
+            const memGeo = new THREE.ExtrudeGeometry(wShape, { depth: 0.025, bevelEnabled: false });
+            const memMesh = new THREE.Mesh(memGeo, wingMembraneMat);
+            g.add(memMesh);
+
+            const spars = [
+              [new THREE.Vector3(0, 0, 0), new THREE.Vector3(side * 1.4, 1.85, 0)],
+              [new THREE.Vector3(side * 1.4, 1.85, 0), new THREE.Vector3(side * 3.6, 2.35, 0)],
+              [new THREE.Vector3(side * 1.4, 1.85, 0), new THREE.Vector3(side * 4.2, 1.15, 0)],
+              [new THREE.Vector3(side * 1.4, 1.85, 0), new THREE.Vector3(side * 2.8, -0.35, 0)],
+              [new THREE.Vector3(side * 1.4, 1.85, 0), new THREE.Vector3(side * 1.5, -1.05, 0)]
+            ];
+            spars.forEach(([pA, pB], idx) => {
+              const dir = new THREE.Vector3().subVectors(pB, pA);
+              const len = dir.length();
+              const spar = new THREE.Mesh(new THREE.CylinderGeometry(idx === 0 ? 0.11 : 0.045, idx === 0 ? 0.15 : 0.075, len, 10), skinMat);
+              spar.position.copy(pA).addScaledVector(dir, 0.5);
+              spar.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+              g.add(spar);
+            });
+          });
+        });
+
+        // 11 & 12. Dragon Hind Legs (Left & Right)
+        [-1, 1].forEach(side => {
+          const isLeft = side > 0;
+          registerPart(isLeft ? 'leg_l' : 'leg_r', isLeft ? '左龍腿 (Left Leg)' : '右龍腿 (Right Leg)', new THREE.Vector3(side * 0.92, 1.48, 0.05), new THREE.Euler(0, 0, 0), g => {
+            const thigh = new THREE.Mesh(sculptSphere(0.44 * scaleMod, 0.76, 0.56), skinMat);
+            thigh.position.set(0, 0.25, 0.05);
+            thigh.rotation.x = -0.22;
+            g.add(thigh);
+            const shin = new THREE.Mesh(createCurvedLimbSegment(0.30, 0.22, 1.05, 0, -0.1), skinMat);
+            shin.position.set(0, -0.58, -0.05);
+            shin.rotation.x = 0.22;
+            g.add(shin);
+            const foot = new THREE.Mesh(sculptSphere(0.36, 0.18, 0.50), skinMat);
+            foot.position.set(0, -1.28, 0.16);
+            g.add(foot);
+            [-0.2, 0, 0.2].forEach((tx, idx) => {
+              const toe = new THREE.Mesh(sculptSphere(0.10, 0.09, idx === 1 ? 0.28 : 0.22), skinMat);
+              toe.position.set(tx, -1.33, 0.54);
+              g.add(toe);
+              const claw = createClaw(0.28, 0.06, hornMat);
+              claw.position.set(tx, -1.35, 0.80);
+              claw.rotation.x = Math.PI * 0.46;
+              g.add(claw);
+            });
+          });
+        });
+
+        // 13 & 14. Twin Sweeping Dragon Tails (Left & Right)
+        [-1, 1].forEach(side => {
+          const isLeft = side > 0;
+          const tCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(side * 0.35, 1.95, -0.55),
+            new THREE.Vector3(side * 0.85, 1.35, -1.65),
+            new THREE.Vector3(side * 1.45, 0.85, -2.85),
+            new THREE.Vector3(side * 1.95, 0.72, -3.95),
+            new THREE.Vector3(side * 2.35, 0.95, -4.75)
+          ]);
+          const tRadius = u => 0.46 * scaleMod * Math.pow(1 - u * 0.90, 1.15);
+          const tPivot = tCurve.getPointAt(0.45);
+          registerPart(isLeft ? 'tail_l' : 'tail_r', isLeft ? '左雙尾 (Left Tail)' : '右雙尾 (Right Tail)', tPivot, new THREE.Euler(0, 0, 0), g => {
+            const tMesh = new THREE.Mesh(createSplineLimbGeo(tCurve, 0, 1, tRadius, tPivot, 18, 16), skinMat);
+            g.add(tMesh);
+            const tip = tCurve.getPointAt(1);
+            [-1, 0, 1].forEach(s => {
+              const sp = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 7), hornMat);
+              sp.position.set(tip.x - tPivot.x + s * 0.08, tip.y - tPivot.y + 0.05, tip.z - tPivot.z - 0.14);
+              sp.rotation.x = -Math.PI * 0.42;
+              sp.rotation.z = s * -0.35;
+              g.add(sp);
+            });
+          });
+        });
+
+      } else if (isOrochi) {
+        // =====================================================================
+        // YAMATA NO OROCHI (8-HEADED, 8-TAILED JAPANESE SERPENT - 13 PARTS)
+        // =====================================================================
+        const crestMat = new THREE.MeshStandardMaterial({
+          color: spineColorHex, emissive: spineColorHex, emissiveIntensity: 0.45, roughness: 0.3, metalness: 0.3
+        });
+        const tongueMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x991b1b, emissiveIntensity: 0.35 });
+
+        // 1. Coiled Serpent Body
+        const coilCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-1.4, 0.85, -1.2),
+          new THREE.Vector3(1.5, 0.95, -0.9),
+          new THREE.Vector3(1.3, 1.35, 1.1),
+          new THREE.Vector3(-1.1, 1.85, 1.0),
+          new THREE.Vector3(0.0, 2.45, 0.15)
+        ]);
+        const coilPivot = new THREE.Vector3(0, 1.5, 0);
+        registerPart('orochi_body', '盤踞巨軀 (Coiled Serpent Body)', coilPivot, new THREE.Euler(0, 0, 0), g => {
+          const cMesh = new THREE.Mesh(
+            createSplineLimbGeo(coilCurve, 0, 1, u => (0.58 + u * 0.24) * scaleMod, coilPivot, 28, 18),
+            skinMat
+          );
+          g.add(cMesh);
+          const hub = new THREE.Mesh(sculptSphere(1.05 * scaleMod, 0.82, 0.95), bellyMat);
+          hub.position.set(0, 2.45 - coilPivot.y, 0.15 - coilPivot.z);
+          g.add(hub);
+        });
+
+        // 2-9. Eight Sinuous Serpent Necks + Horned Heads
+        for (let h = 0; h < 8; h++) {
+          const frac = h / 7; // 0 -> 1
+          const fanAngle = (frac - 0.5) * Math.PI * 1.15;
+          const reachR = 2.35 + (h % 2) * 0.45;
+          const headY = 4.15 + Math.sin(frac * Math.PI) * 1.35 + ((h % 2) === 0 ? 0.35 : -0.15);
+          const baseX = Math.sin(fanAngle) * 0.65;
+          const baseZ = Math.cos(fanAngle) * 0.55 + 0.1;
+          const endX = Math.sin(fanAngle) * reachR;
+          const endZ = Math.cos(fanAngle) * reachR + 0.35;
+
+          const sCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(baseX, 2.55, baseZ),
+            new THREE.Vector3(baseX * 1.4, 3.35, baseZ - 0.25),
+            new THREE.Vector3(endX * 0.82, headY - 0.35, endZ * 0.72),
+            new THREE.Vector3(endX, headY, endZ)
+          ]);
+          const sPivot = sCurve.getPointAt(0.65);
+
+          registerPart(`orochi_head_${h + 1}`, `第 ${h + 1} 蛇頭 (Serpent Head #${h + 1})`, sPivot, new THREE.Euler(0, 0, 0), g => {
+            const neckMesh = new THREE.Mesh(
+              createSplineLimbGeo(sCurve, 0, 1, u => (0.34 - u * 0.14) * scaleMod, sPivot, 16, 14),
+              skinMat
+            );
+            g.add(neckMesh);
+
+            // Serpent Head at tip of curve
+            const headG = new THREE.Group();
+            headG.position.set(endX - sPivot.x, headY - sPivot.y, endZ - sPivot.z);
+            headG.rotation.y = fanAngle;
+            headG.rotation.x = 0.18;
+
+            const cranium = new THREE.Mesh(sculptSphere(0.32, 0.24, 0.42), skinMat);
+            headG.add(cranium);
+            const snout = new THREE.Mesh(sculptSphere(0.22, 0.16, 0.48), skinMat);
+            snout.position.set(0, 0.02, 0.34);
+            headG.add(snout);
+            addFierceMouth(headG, 0.19, 0.75, 0.21, 0.11);
+
+            // Forked Tongue
+            const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.02, 0.35), tongueMat);
+            tongue.position.set(0, -0.43, 0.65);
+            headG.add(tongue);
+
+            [-1, 1].forEach(s => {
+              const eye = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), eyeGlowMat);
+              eye.position.set(s * 0.21, 0.11, 0.16);
+              eye.scale.y = 0.62;
+              headG.add(eye);
+
+              const horn = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.38, 6), crestMat);
+              horn.position.set(s * 0.16, 0.24, -0.18);
+              horn.rotation.x = -0.85;
+              horn.rotation.z = s * -0.25;
+              headG.add(horn);
+
+
+            });
+            g.add(headG);
+          });
+        }
+
+        // 10-13. Eight Sweeping Serpent Tails (Grouped into 4 Twin-Tail Pairs)
+        for (let p = 0; p < 4; p++) {
+          const pairFrac = (p - 1.5) / 1.5; // -1 .. +1
+          const midAngle = pairFrac * 0.85;
+          const pairPivot = new THREE.Vector3(Math.sin(midAngle) * 1.8, 1.05, -Math.cos(midAngle) * 2.2);
+          registerPart(`orochi_tails_${p + 1}`, `雙生蛇尾組 #${p + 1} (Twin Tails #${p + 1})`, pairPivot, new THREE.Euler(0, 0, 0), g => {
+            [-0.14, 0.14].forEach(offset => {
+              const ang = midAngle + offset;
+              const tCurve = new THREE.CatmullRomCurve3([
+                new THREE.Vector3(Math.sin(ang) * 0.55, 1.25, -0.75),
+                new THREE.Vector3(Math.sin(ang) * 1.45, 0.95, -Math.cos(ang) * 1.85),
+                new THREE.Vector3(Math.sin(ang * 1.15) * 2.35, 0.72, -Math.cos(ang) * 3.15),
+                new THREE.Vector3(Math.sin(ang * 1.25) * 2.95, 1.05 + Math.abs(offset) * 2, -Math.cos(ang) * 4.15)
+              ]);
+              const tMesh = new THREE.Mesh(
+                createSplineLimbGeo(tCurve, 0, 1, u => 0.34 * scaleMod * Math.pow(1 - u * 0.9, 1.15), pairPivot, 14, 12),
+                skinMat
+              );
+              g.add(tMesh);
+            });
+          });
+        }
+
+      } else if (isYinglong) {
+        // =====================================================================
+        // YINGLONG (CHINESE WINGED CELESTIAL DRAGON - 12 PARTS)
+        // =====================================================================
+        const goldHornMat = new THREE.MeshStandardMaterial({
+          color: 0xfde047, emissive: 0xca8a04, emissiveIntensity: 0.3, roughness: 0.25, metalness: 0.75
+        });
+        const celestialWingMat = new THREE.MeshStandardMaterial({
+          color: spineColorHex, emissive: spineColorHex, emissiveIntensity: 0.22,
+          roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide, transparent: true, opacity: 0.92
+        });
+
+        // Continuous S-curved Celestial Dragon Spine
+        const dragonSpine = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0.0,  4.35,  2.25),  // Neck top
+          new THREE.Vector3(0.0,  3.55,  1.25),  // Upper chest
+          new THREE.Vector3(0.18, 2.35,  0.25),  // Mid torso
+          new THREE.Vector3(-0.18, 2.55, -1.15), // Rear torso
+          new THREE.Vector3(0.12, 2.05, -2.55),  // Tail base
+          new THREE.Vector3(0.45, 2.75, -3.95)   // Tail tip
+        ]);
+        const dragonRadius = u => (0.48 - Math.abs(u - 0.35) * 0.28) * (1 - u * 0.45) * scaleMod;
+
+        // 1. Neck & Mane
+        const nPivot = dragonSpine.getPointAt(0.10);
+        registerPart('yl_neck', '龍頸與鬃毛 (Dragon Neck)', nPivot, new THREE.Euler(0, 0, 0), g => {
+          g.add(new THREE.Mesh(createSplineLimbGeo(dragonSpine, 0.00, 0.22, dragonRadius, nPivot, 14, 16), skinMat));
+          for (let i = 0; i < 4; i++) {
+            const u = 0.03 + i * 0.05;
+            const p = dragonSpine.getPointAt(u);
+            const mane = new THREE.Mesh(createDorsalFinGeo(0.32, 0.22, 0.05), goldHornMat);
+            mane.position.set(p.x - nPivot.x, p.y - nPivot.y + 0.34, p.z - nPivot.z - 0.12);
+            mane.rotation.y = Math.PI / 2;
+            mane.rotation.z = -0.35;
+            g.add(mane);
+          }
+        });
+
+        // 2. Yinglong Head (Antlers, Whiskers, Snout, Mane)
+        const headPos = new THREE.Vector3(0.0, 4.58, 2.68);
+        registerPart('yl_head', '應龍首與雙角長鬚 (Dragon Head)', headPos, new THREE.Euler(0.10, 0, 0), g => {
+          const cranium = new THREE.Mesh(sculptSphere(0.44, 0.36, 0.52), skinMat);
+          g.add(cranium);
+          const snout = new THREE.Mesh(sculptSphere(0.32, 0.24, 0.64), skinMat);
+          snout.position.set(0, 0.02, 0.48);
+          g.add(snout);
+          const nose = new THREE.Mesh(sculptSphere(0.22, 0.15, 0.18), goldHornMat);
+          nose.position.set(0, 0.14, 0.96);
+          g.add(nose);
+          addFierceMouth(g, 0.29, 1.04, 0.31, 0.16);
+
+          // Deer-like Branching Antlers & Flowing Whiskers
+          [-1, 1].forEach(s => {
+            const eye = new THREE.Mesh(new THREE.SphereGeometry(0.08, 12, 12), eyeGlowMat);
+            eye.position.set(s * 0.31, 0.16, 0.18);
+            eye.scale.y = 0.62;
+          g.add(eye);
+
+            const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.06, 0.95, 8), goldHornMat);
+            antler.position.set(s * 0.24, 0.52, -0.25);
+            antler.rotation.x = -0.65;
+            antler.rotation.z = s * -0.32;
+            g.add(antler);
+
+            const tine = new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.38, 7), goldHornMat);
+            tine.position.set(s * 0.32, 0.62, -0.32);
+            tine.rotation.x = -0.25;
+            tine.rotation.z = s * -0.55;
+            g.add(tine);
+
+            // Flowing Dragon Whisker
+            const wCurve = new THREE.CatmullRomCurve3([
+              new THREE.Vector3(s * 0.22, 0.05, 0.85),
+              new THREE.Vector3(s * 0.65, 0.15, 0.55),
+              new THREE.Vector3(s * 0.95, -0.15, 0.10)
+            ]);
+            const whisker = new THREE.Mesh(new THREE.TubeGeometry(wCurve, 12, 0.024, 6, false), goldHornMat);
+            g.add(whisker);
+          });
+        });
+
+        // 3, 4, 5. Front, Mid, Rear Dragon Torso
+        const segDefs = [
+          { id: 'yl_torso_front', name: '前龍軀與胸鱗 (Front Body)', u0: 0.20, u1: 0.44 },
+          { id: 'yl_torso_mid',   name: '中龍軀 (Mid Body)',         u0: 0.41, u1: 0.64 },
+          { id: 'yl_torso_rear',  name: '後龍軀 (Rear Body)',        u0: 0.61, u1: 0.82 }
+        ];
+        segDefs.forEach(sd => {
+          const piv = dragonSpine.getPointAt((sd.u0 + sd.u1) * 0.5);
+          registerPart(sd.id, sd.name, piv, new THREE.Euler(0, 0, 0), g => {
+            g.add(new THREE.Mesh(createSplineLimbGeo(dragonSpine, sd.u0, sd.u1, dragonRadius, piv, 14, 16), skinMat));
+            for (let i = 0; i < 3; i++) {
+              const u = sd.u0 + (sd.u1 - sd.u0) * ((i + 0.5) / 3);
+              const p = dragonSpine.getPointAt(u);
+              const ridge = new THREE.Mesh(createDorsalFinGeo(0.26, 0.22, 0.045), goldHornMat);
+              ridge.position.set(p.x - piv.x, p.y - piv.y + dragonRadius(u) * 0.95, p.z - piv.z);
+              ridge.rotation.y = Math.PI / 2;
+              g.add(ridge);
+            }
+          });
+        });
+
+        // 6 & 7. Celestial Feathered Wings (Left & Right, anchored to spine)
+        const wingAnchor = dragonSpine.getPointAt(0.25);
+        const wingR = dragonRadius(0.25);
+        [-1, 1].forEach(side => {
+          const isLeft = side > 0;
+          const wPos = new THREE.Vector3(wingAnchor.x + side * wingR * 0.65, wingAnchor.y + wingR * 0.35, wingAnchor.z);
+          registerPart(isLeft ? 'yl_wing_l' : 'yl_wing_r', isLeft ? '左天翼 (Left Wing)' : '右天翼 (Right Wing)', wPos, new THREE.Euler(0.18, side * -0.22, side * 0.15), g => {
+            const wShape = new THREE.Shape();
+            wShape.moveTo(0, 0);
+            wShape.quadraticCurveTo(side * 1.4, 1.95, side * 3.8, 2.05);
+            wShape.quadraticCurveTo(side * 3.1, 0.85, side * 2.5, 0.25);
+            wShape.quadraticCurveTo(side * 1.6, -0.35, 0, -0.65);
+            wShape.closePath();
+            const wingMesh = new THREE.Mesh(new THREE.ExtrudeGeometry(wShape, { depth: 0.03, bevelEnabled: false }), celestialWingMat);
+            g.add(wingMesh);
+
+            // Layered Golden Feather Ribbons
+            for (let f = 0; f < 4; f++) {
+              const feather = new THREE.Mesh(new THREE.BoxGeometry(2.4 - f * 0.35, 0.16, 0.06), goldHornMat);
+              feather.position.set(side * (1.2 - f * 0.12), 1.05 - f * 0.42, 0.02);
+              feather.rotation.z = side * (0.45 - f * 0.18);
+              g.add(feather);
+            }
+          });
+        });
+
+        // 8-11. Four Imperial Clawed Dragon Legs (Continuous Spline-Anchored to Body)
+        const foreAnchor = dragonSpine.getPointAt(0.28);
+        const foreR = dragonRadius(0.28);
+        const hindAnchor = dragonSpine.getPointAt(0.66);
+        const hindR = dragonRadius(0.66);
+
+        const legSpecs = [
+          { id: 'yl_arm_l', name: '左前龍爪 (Left Foreleg)',   anchor: foreAnchor, r: foreR, side: 1 },
+          { id: 'yl_arm_r', name: '右前龍爪 (Right Foreleg)',  anchor: foreAnchor, r: foreR, side: -1 },
+          { id: 'yl_leg_l', name: '左後龍爪 (Left Hind Leg)',  anchor: hindAnchor, r: hindR, side: 1 },
+          { id: 'yl_leg_r', name: '右後龍爪 (Right Hind Leg)', anchor: hindAnchor, r: hindR, side: -1 }
+        ];
+        legSpecs.forEach(ls => {
+          const legCurve = new THREE.CatmullRomCurve3([
+            new THREE.Vector3(ls.anchor.x + ls.side * ls.r * 0.35, ls.anchor.y - ls.r * 0.1, ls.anchor.z),
+            new THREE.Vector3(ls.anchor.x + ls.side * (ls.r + 0.25), ls.anchor.y - 0.38, ls.anchor.z - 0.12),
+            new THREE.Vector3(ls.anchor.x + ls.side * (ls.r + 0.22), ls.anchor.y - 0.85, ls.anchor.z + 0.22),
+            new THREE.Vector3(ls.anchor.x + ls.side * (ls.r + 0.18), ls.anchor.y - 1.05, ls.anchor.z + 0.48)
+          ]);
+          const legPivot = legCurve.getPointAt(0.35);
+          registerPart(ls.id, ls.name, legPivot, new THREE.Euler(0, 0, 0), g => {
+            const limbMesh = new THREE.Mesh(
+              createSplineLimbGeo(legCurve, 0, 1, u => (0.24 - u * 0.11) * scaleMod, legPivot, 14, 14),
+              skinMat
+            );
+            g.add(limbMesh);
+
+            const pawPos = legCurve.getPointAt(1.0);
+            const paw = new THREE.Mesh(sculptSphere(0.18, 0.12, 0.22), skinMat);
+            paw.position.set(pawPos.x - legPivot.x, pawPos.y - legPivot.y, pawPos.z - legPivot.z);
+            g.add(paw);
+
+            for (let c = -1.5; c <= 1.5; c += 1) {
+              const claw = createClaw(0.24, 0.036, goldHornMat);
+              claw.position.set(
+                paw.position.x + c * 0.065,
+                paw.position.y - 0.04,
+                paw.position.z + 0.20
+              );
+              claw.rotation.x = 1.42;
+              g.add(claw);
+            }
+          });
+        });
+
+        // 12. Dragon Tail & Celestial Plume
+        const tPivot = dragonSpine.getPointAt(0.90);
+        registerPart('yl_tail', '龍尾與尾鬃 (Dragon Tail)', tPivot, new THREE.Euler(0, 0, 0), g => {
+          g.add(new THREE.Mesh(createSplineLimbGeo(dragonSpine, 0.79, 1.00, dragonRadius, tPivot, 14, 14), skinMat));
+          const tip = dragonSpine.getPointAt(1.0);
+          for (let i = -1; i <= 1; i++) {
+            const plume = new THREE.Mesh(createDorsalFinGeo(0.55, 0.35, 0.04), celestialWingMat);
+            plume.position.set(tip.x - tPivot.x + i * 0.1, tip.y - tPivot.y + 0.12, tip.z - tPivot.z - 0.18);
+            plume.rotation.y = Math.PI / 2 + i * 0.25;
+            g.add(plume);
+          }
+        });
+
+      } else {
+      // -----------------------------------------------------------------------
+      // 1. LOWER TORSO / PELVIS (GODZILLA & T-REX)
+      // -----------------------------------------------------------------------
+      const pelvisY = isGodzilla ? 2.15 : 2.35;
+      registerPart('torso_lower', '下軀幹與骨盆 (Pelvis)', new THREE.Vector3(0, pelvisY, -0.15), new THREE.Euler(postureTilt * 0.4, 0, 0), g => {
+        const pelvis = new THREE.Mesh(sculptSphere(0.92 * scaleMod, 0.85, 0.95, 20, 16, (x, y, z) => {
+          return [x * (1 + (y < 0 ? 0.12 : -0.05)), y, z * (1 - y * 0.15)];
+        }), skinMat);
+        g.add(pelvis);
+
+        const belly = new THREE.Mesh(sculptSphere(0.72 * scaleMod, 0.72, 0.45), bellyMat);
+        belly.position.set(0, -0.05, 0.56);
+        g.add(belly);
+      });
+
+      // -----------------------------------------------------------------------
+      // 2. UPPER TORSO / CHEST
+      // -----------------------------------------------------------------------
+      const chestPos = isGodzilla ? new THREE.Vector3(0, 3.25, 0.22) : new THREE.Vector3(0, 2.85, 0.78);
+      registerPart('torso_upper', '上軀幹與胸腔 (Chest)', chestPos, new THREE.Euler(postureTilt, 0, 0), g => {
+        const chest = new THREE.Mesh(sculptSphere(0.84 * scaleMod, 0.95, 0.88, 22, 18, (x, y, z) => {
+          const w = 1 + y * 0.18;
+          return [x * w, y, z * (1 + y * 0.1)];
+        }), skinMat);
+        g.add(chest);
+
+        // Armored chest plates
+        for (let i = 0; i < 4; i++) {
+          const plate = new THREE.Mesh(sculptSphere(0.55, 0.18, 0.35), bellyMat);
+          plate.position.set(0, -0.35 + i * 0.26, 0.65 - i * 0.04);
+          plate.rotation.x = 0.25;
+          g.add(plate);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 3. NECK
+      // -----------------------------------------------------------------------
+      const neckPos = isGodzilla ? new THREE.Vector3(0, 4.18, 0.48) : new THREE.Vector3(0, 3.35, 1.55);
+      const neckRot = new THREE.Euler(isGodzilla ? 0.12 : 0.45, 0, 0);
+      registerPart('neck', '頸部 (Neck)', neckPos, neckRot, g => {
+        const neckMesh = new THREE.Mesh(createCurvedLimbSegment(0.46, 0.64, 1.05, 0, 0.14), skinMat);
+        g.add(neckMesh);
+        // Throat folds
+        for (let i = 0; i < 3; i++) {
+          const fold = new THREE.Mesh(sculptSphere(0.42 - i * 0.04, 0.14, 0.32), bellyMat);
+          fold.position.set(0, -0.25 + i * 0.24, 0.28);
+          g.add(fold);
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 4. HEAD & JAW
+      // -----------------------------------------------------------------------
+      const headPos = isGodzilla ? new THREE.Vector3(0, 4.78, 0.82) : new THREE.Vector3(0, 3.72, 2.25);
+      const headRot = new THREE.Euler(isGodzilla ? 0.08 : 0.15, 0, 0);
+      registerPart('head', '頭顱與顎部 (Head & Jaw)', headPos, headRot, g => {
+        const headW = isGodzilla ? 0.48 : 0.52;
+        const snoutLen = isGodzilla ? 0.78 : 1.02;
+
+        // Cranium
+        const cranium = new THREE.Mesh(sculptSphere(headW, 0.44, 0.56), skinMat);
+        cranium.position.set(0, 0.08, -0.1);
+        g.add(cranium);
+
+        // Upper Snout
+        const snout = new THREE.Mesh(sculptSphere(headW * 0.72, 0.32, snoutLen * 0.65, 18, 14, (x, y, z) => {
+          const t = (z + 1) * 0.5;
+          return [x * (1 - t * 0.35), y * (1 - t * 0.22), z];
+        }), skinMat);
+        snout.position.set(0, 0.08, snoutLen * 0.48);
+        g.add(snout);
+
+        // Brow Ridges
+        [-1, 1].forEach(side => {
+          const brow = new THREE.Mesh(sculptSphere(0.14, 0.11, 0.34), skinMat);
+          brow.position.set(side * headW * 0.65, 0.32, 0.12);
+          brow.rotation.z = side * 0.36;
+          g.add(brow);
+
+          // Glowing Eye
+          const eye = new THREE.Mesh(new THREE.SphereGeometry(0.085, 12, 12), eyeGlowMat);
+          eye.position.set(side * headW * 0.64, 0.21, 0.16);
+          eye.scale.y = 0.62;
+          g.add(eye);
+
+          // Slit Pupil
+          const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.11, 0.05), new THREE.MeshStandardMaterial({ color: 0x000000, roughness: 0.2 }));
+          pupil.position.set(side * (headW * 0.64 + 0.05), 0.21, 0.18);
+          g.add(pupil);
+        });
+
+        addFierceMouth(g, headW * 0.64, snoutLen * 1.04, headW * 0.64, 0.21);
+      });
+
+      // -----------------------------------------------------------------------
+      // 5. DORSAL PLATES / ARMOR RIDGE
+      // -----------------------------------------------------------------------
+      const dorsalPos = isGodzilla ? new THREE.Vector3(0, 3.15, -0.52) : new THREE.Vector3(0, 2.95, 0.35);
+      registerPart('dorsal', isGodzilla ? '背鰭群 (Dorsal Plates)' : '背脊裝甲 (Dorsal Ridge)', dorsalPos, new THREE.Euler(postureTilt * 0.7, 0, 0), g => {
+        const count = isGodzilla ? 9 : 7;
+        for (let i = 0; i < count; i++) {
+          const t = i / (count - 1); // 0 top -> 1 bottom
+          const arch = Math.sin(t * Math.PI);
+          const h = (isGodzilla ? (0.42 + arch * 0.75) : (0.18 + arch * 0.22)) * spineScale;
+          const w = isGodzilla ? (0.35 + arch * 0.35) : 0.24;
+          const fin = new THREE.Mesh(createDorsalFinGeo(h, w, 0.08), dorsalGlowMat);
+          fin.position.set(0, 1.0 - t * 2.15, -0.15 - arch * 0.28);
+          fin.rotation.y = Math.PI / 2;
+          fin.rotation.z = -0.35;
+          g.add(fin);
+
+          // Godzilla secondary side fins
+          if (isGodzilla && i > 1 && i < count - 1) {
+            [-1, 1].forEach(side => {
+              const sFin = new THREE.Mesh(createDorsalFinGeo(h * 0.58, w * 0.65, 0.05), dorsalGlowMat);
+              sFin.position.set(side * 0.24, 1.0 - t * 2.15, -0.1 - arch * 0.2);
+              sFin.rotation.y = Math.PI / 2;
+              sFin.rotation.x = side * 0.28;
+              sFin.rotation.z = -0.35;
+              g.add(sFin);
+            });
+          }
+        }
+      });
+
+      // -----------------------------------------------------------------------
+      // 6 & 7. ARMS (Left & Right)
+      // -----------------------------------------------------------------------
+      [-1, 1].forEach(side => {
+        const isLeft = side > 0;
+        const armScale = isGodzilla ? 1.0 : 0.46; // T-Rex iconic short arms!
+        const armPos = isGodzilla
+          ? new THREE.Vector3(side * 0.92, 3.45, 0.52)
+          : new THREE.Vector3(side * 0.72, 2.75, 1.18);
+
+        registerPart(
+          isLeft ? 'arm_l' : 'arm_r',
+          isLeft ? '左前肢 (Left Arm)' : '右前肢 (Right Arm)',
+          armPos,
+          new THREE.Euler(0.25, 0, side * -0.18),
+          g => {
+            const shoulder = new THREE.Mesh(sculptSphere(0.28 * armScale, 0.28 * armScale, 0.28 * armScale), skinMat);
+            g.add(shoulder);
+
+            const upper = new THREE.Mesh(createCurvedLimbSegment(0.22 * armScale, 0.18 * armScale, 0.75 * armScale), skinMat);
+            upper.position.set(side * 0.12 * armScale, -0.35 * armScale, 0.15 * armScale);
+            upper.rotation.x = -0.45;
+            g.add(upper);
+
+            const forearm = new THREE.Mesh(createCurvedLimbSegment(0.18 * armScale, 0.13 * armScale, 0.7 * armScale), skinMat);
+            forearm.position.set(side * 0.14 * armScale, -0.62 * armScale, 0.52 * armScale);
+            forearm.rotation.x = 0.85;
+            g.add(forearm);
+
+            const numClaws = isGodzilla ? 4 : 2;
+            for (let c = 0; c < numClaws; c++) {
+              const claw = createClaw(0.28 * armScale, 0.045 * armScale, clawMat);
+              claw.position.set(
+                side * (0.08 + c * 0.05) * armScale,
+                -0.68 * armScale,
+                0.88 * armScale
+              );
+              claw.rotation.x = 1.45;
+              g.add(claw);
+            }
+          }
+        );
+      });
+
+      // -----------------------------------------------------------------------
+      // 8 & 9. HIND LEGS (Left & Right)
+      // -----------------------------------------------------------------------
+      [-1, 1].forEach(side => {
+        const isLeft = side > 0;
+        const legPos = new THREE.Vector3(side * 0.96, 1.48, 0.0);
+        registerPart(
+          isLeft ? 'leg_l' : 'leg_r',
+          isLeft ? '左後腿 (Left Leg)' : '右後腿 (Right Leg)',
+          legPos,
+          new THREE.Euler(0, 0, 0),
+          g => {
+            // Muscular Thigh
+            const thigh = new THREE.Mesh(sculptSphere(0.46 * scaleMod, 0.78, 0.58), skinMat);
+            thigh.position.set(0, 0.25, 0.05);
+            thigh.rotation.x = -0.25;
+            g.add(thigh);
+
+            // Calf / Shin
+            const shin = new THREE.Mesh(createCurvedLimbSegment(0.32, 0.24, 1.05, 0, -0.1), skinMat);
+            shin.position.set(0, -0.58, -0.05);
+            shin.rotation.x = 0.22;
+            g.add(shin);
+
+            // Foot Base
+            const foot = new THREE.Mesh(sculptSphere(0.38, 0.18, 0.52), skinMat);
+            foot.position.set(0, -1.28, 0.16);
+            g.add(foot);
+
+            // 3 Heavy Toes + Claws
+            [-0.2, 0, 0.2].forEach((tx, idx) => {
+              const toeLen = idx === 1 ? 0.45 : 0.36;
+              const toe = new THREE.Mesh(sculptSphere(0.11, 0.1, toeLen * 0.65), skinMat);
+              toe.position.set(tx, -1.33, 0.56);
+              g.add(toe);
+
+              const claw = createClaw(0.28, 0.065, clawMat);
+              claw.position.set(tx, -1.35, 0.82);
+              claw.rotation.x = Math.PI * 0.46;
+              g.add(claw);
+            });
+          }
+        );
+      });
+
+      // -----------------------------------------------------------------------
+      // 10, 11, 12. TAIL SEGMENTS (Continuous Spline-Swept Base, Mid, Tip)
+      // -----------------------------------------------------------------------
+      const tailCurve = new THREE.CatmullRomCurve3(
+        isGodzilla
+          ? [
+              new THREE.Vector3(0, 1.98, -0.45),
+              new THREE.Vector3(0, 1.38, -1.55),
+              new THREE.Vector3(0.12, 0.80, -2.65),
+              new THREE.Vector3(0.42, 0.62, -3.75),
+              new THREE.Vector3(0.82, 0.76, -4.65)
+            ]
+          : [
+              new THREE.Vector3(0, 2.35, -0.45),
+              new THREE.Vector3(0, 2.30, -1.65),
+              new THREE.Vector3(0.10, 2.24, -2.80),
+              new THREE.Vector3(0.32, 2.22, -3.90),
+              new THREE.Vector3(0.65, 2.28, -4.80)
+            ]
+      );
+
+      function tailRadiusAt(u) {
+        return 0.66 * scaleMod * Math.pow(1 - u * 0.92, 1.12);
+      }
+
+      function createSplineTailGeo(uStart, uEnd, pivotWorld) {
+        const lenSegs = 16;
+        const radSegs = 18;
+        const positions = [];
+        const uvs = [];
+        const indices = [];
+
+        const worldUp = new THREE.Vector3(0, 1, 0);
+        const samples = [];
+        const rStart = tailRadiusAt(uStart);
+        const rEnd = tailRadiusAt(uEnd);
+        const pStart = tailCurve.getPointAt(uStart);
+        const tStart = tailCurve.getTangentAt(uStart).normalize();
+        const pEnd = tailCurve.getPointAt(uEnd);
+        const tEnd = tailCurve.getTangentAt(uEnd).normalize();
+
+        samples.push({ p: pStart.clone().addScaledVector(tStart, -rStart * 0.25), t: tStart, r: 0.01, u: uStart });
+        samples.push({ p: pStart.clone().addScaledVector(tStart, -rStart * 0.12), t: tStart, r: rStart * 0.72, u: uStart });
+
+        for (let i = 0; i <= lenSegs; i++) {
+          const u = uStart + (uEnd - uStart) * (i / lenSegs);
+          samples.push({
+            p: tailCurve.getPointAt(u),
+            t: tailCurve.getTangentAt(u).normalize(),
+            r: tailRadiusAt(u),
+            u
+          });
+        }
+
+        samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.12), t: tEnd, r: rEnd * 0.72, u: uEnd });
+        samples.push({ p: pEnd.clone().addScaledVector(tEnd, rEnd * 0.25), t: tEnd, r: 0.01, u: uEnd });
+
+        for (let i = 0; i < samples.length; i++) {
+          const s = samples[i];
+          const binorm = new THREE.Vector3().crossVectors(s.t, worldUp).normalize();
+          const norm = new THREE.Vector3().crossVectors(binorm, s.t).normalize();
+          const vCoord = (s.u - uStart) / (uEnd - uStart);
+
+          for (let j = 0; j <= radSegs; j++) {
+            const theta = (j / radSegs) * Math.PI * 2;
+            const cos = Math.cos(theta);
+            const sin = Math.sin(theta);
+            const vx = s.p.x - pivotWorld.x + (binorm.x * cos + norm.x * sin) * s.r;
+            const vy = s.p.y - pivotWorld.y + (binorm.y * cos + norm.y * sin) * s.r;
+            const vz = s.p.z - pivotWorld.z + (binorm.z * cos + norm.z * sin) * s.r;
+            positions.push(vx, vy, vz);
+            uvs.push(j / radSegs, vCoord);
+          }
+        }
+
+        const stride = radSegs + 1;
+        for (let i = 0; i < samples.length - 1; i++) {
+          for (let j = 0; j < radSegs; j++) {
+            const a = i * stride + j;
+            const b = (i + 1) * stride + j;
+            const c = (i + 1) * stride + (j + 1);
+            const d = i * stride + (j + 1);
+            indices.push(a, b, d);
+            indices.push(b, c, d);
+          }
+        }
+
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex(indices);
+        geo.computeVertexNormals();
+        return geo;
+      }
+
+      const tailSpecs = [
+        { id: 'tail_1', name: '尾段前節 (Tail Base)', u0: 0.00, u1: 0.37, scutes: 3, scuteH: 0.26 },
+        { id: 'tail_2', name: '尾段中節 (Tail Mid)',  u0: 0.34, u1: 0.70, scutes: 3, scuteH: 0.17 },
+        { id: 'tail_3', name: '尾尖 (Tail Tip)',      u0: 0.67, u1: 1.00, scutes: 2, scuteH: 0.10 }
+      ];
+
+      tailSpecs.forEach(spec => {
+        const uMid = (spec.u0 + spec.u1) * 0.5;
+        const pivot = tailCurve.getPointAt(uMid);
+        registerPart(spec.id, spec.name, pivot, new THREE.Euler(0, 0, 0), g => {
+          const seg = new THREE.Mesh(createSplineTailGeo(spec.u0, spec.u1, pivot), skinMat);
+          g.add(seg);
+
+          for (let i = 0; i < spec.scutes; i++) {
+            const su = spec.u0 + (spec.u1 - spec.u0) * ((i + 0.5) / spec.scutes);
+            const sp = tailCurve.getPointAt(su);
+            const st = tailCurve.getTangentAt(su).normalize();
+            const sr = tailRadiusAt(su);
+            const scute = new THREE.Mesh(
+              createDorsalFinGeo(spec.scuteH * spineScale, spec.scuteH * 0.9, 0.045),
+              dorsalGlowMat
+            );
+            scute.position.set(sp.x - pivot.x, sp.y - pivot.y + sr * 0.92, sp.z - pivot.z);
+            scute.rotation.y = Math.atan2(st.x, st.z) + Math.PI / 2;
+            g.add(scute);
+          }
+        });
+      });
+
+      } // end if (isGhidorah) else
+
+      // Preserve complete meshes and their transforms while regrouping puzzle pieces.
+      // Fewer pieces join neighbouring anatomy; more pieces separate spatial mesh clusters.
+      const requestedCount = Number(document.getElementById('piece-count').value);
+      if (puzzleParts.length !== requestedCount) {
+        monsterRoot.updateWorldMatrix(true, true);
+        const rootInverse = monsterRoot.matrixWorld.clone().invert();
+        let clusters = puzzleParts.map(part => {
+          const items = [];
+          part.group.traverse(obj => {
+            if (!obj.isMesh) return;
+            const matrix = new THREE.Matrix4().multiplyMatrices(rootInverse, obj.matrixWorld);
+            if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+            const center = obj.geometry.boundingBox.getCenter(new THREE.Vector3()).applyMatrix4(matrix);
+            items.push({ source: obj, matrix, center });
+          });
+          return { name: part.name, items };
+        });
+        const centerOf = cluster => cluster.items.reduce((sum,item) => sum.add(item.center),new THREE.Vector3()).multiplyScalar(1/cluster.items.length);
+        while (clusters.length > requestedCount) {
+          let ai=0, bi=1, best=Infinity;
+          for (let a=0;a<clusters.length;a++) for(let b=a+1;b<clusters.length;b++) {
+            const distance=centerOf(clusters[a]).distanceToSquared(centerOf(clusters[b]));
+            if(distance<best) { best=distance;ai=a;bi=b; }
+          }
+          clusters[ai]={name:clusters[ai].name+'＋'+clusters[bi].name,items:[...clusters[ai].items,...clusters[bi].items]};
+          clusters.splice(bi,1);
+        }
+        while (clusters.length < requestedCount) {
+          let index=-1;
+          clusters.forEach((c,i)=>{if(c.items.length>1 && (index<0 || c.items.length>clusters[index].items.length)) index=i;});
+          if(index<0) throw new Error('模型可分割部件不足');
+          const cluster=clusters[index];
+          const bounds=new THREE.Box3();cluster.items.forEach(item=>bounds.expandByPoint(item.center));
+          const size=bounds.getSize(new THREE.Vector3());
+          const axis=size.x>=size.y && size.x>=size.z?'x':size.y>=size.z?'y':'z';
+          const sorted=[...cluster.items].sort((a,b)=>a.center[axis]-b.center[axis]);
+          const mid=Math.ceil(sorted.length/2);
+          clusters.splice(index,1,{name:cluster.name,items:sorted.slice(0,mid)},{name:cluster.name,items:sorted.slice(mid)});
+        }
+        // Ghost materials are per-piece; mesh geometry is reused by the new groups.
+        ghostRoot.traverse(obj=>{if(obj.isMesh) obj.material.dispose();});
+        monsterRoot.clear();ghostRoot.clear();puzzleParts=[];
+        clusters.forEach((cluster,index)=>{
+          const pivot=centerOf(cluster);
+          registerPart('piece_'+index, `拼圖 ${index+1}：${cluster.name}`,pivot,new THREE.Euler(),g=>{
+            cluster.items.forEach(item=>{
+              const mesh=new THREE.Mesh(item.source.geometry,item.source.material);
+              const relative=new THREE.Matrix4().makeTranslation(-pivot.x,-pivot.y,-pivot.z).multiply(item.matrix);
+              relative.decompose(mesh.position,mesh.quaternion,mesh.scale);
+              mesh.name=item.source.name;
+              g.add(mesh);
+            });
+          });
+        });
+      }
+
+      // Set initial UI state
+      gameState = 'ASSEMBLED';
+      ghostRoot.visible = false;
+      updateHUD();
+    }
+
+    // =========================================================================
+    // 6. Disassemble (Explode) & Reassemble Logic
+    // =========================================================================
+    function explodeMonster() {
+      if (gameState === 'EXPLODING' || gameState === 'ASSEMBLING') return;
+      draggedPart = null;
+      hoveredPart = null;
+      controls.enabled = true;
+      if (typeof guideLine !== 'undefined') guideLine.visible = false;
+      playSound('explode');
+      gameState = 'EXPLODING';
+      monsterRoot.position.y = 0;
+      ghostRoot.visible = true;
+      document.getElementById('victory-banner').classList.remove('show');
+
+      const total = puzzleParts.length;
+      puzzleParts.forEach((part, idx) => {
+        part.placed = false;
+        const angle = (idx / total) * Math.PI * 2 + (Math.random() - 0.5) * 0.3;
+        const radius = 4.2 + Math.random() * 2.4;
+        part.scatterPos.set(
+          Math.cos(angle) * radius,
+          0.95 + Math.random() * 2.3,
+          Math.sin(angle) * radius
+        );
+        part.scatterQuat.setFromEuler(new THREE.Euler(
+          (Math.random() - 0.5) * 1.4,
+          (Math.random() - 0.5) * 2.2,
+          (Math.random() - 0.5) * 1.2
+        ));
+        part.animStartPos = part.group.position.clone();
+        part.animStartQuat = part.group.quaternion.clone();
+      });
+
+      explodeProgress = 0;
+      puzzleStartTime = performance.now();
+      updateHUD();
+    }
+
+    let explodeProgress = 0;
+    let assembleProgress = 0;
+
+    function autoAssembleAll() {
+      if (gameState !== 'PUZZLE') return;
+      draggedPart = null;
+      hoveredPart = null;
+      controls.enabled = true;
+      if (typeof guideLine !== 'undefined') guideLine.visible = false;
+      gameState = 'ASSEMBLING';
+      assembleProgress = 0;
+      puzzleParts.forEach(part => {
+        part.animStartPos = part.group.position.clone();
+        part.animStartQuat = part.group.quaternion.clone();
+      });
+      updateHUD();
+    }
+
+    function spawnSnapParticles(worldPos, colorHex = 0x2dd4bf) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
+      const geo = new THREE.SphereGeometry(0.07, 6, 6);
+      for (let i = 0; i < 16; i++) {
+        const m = new THREE.Mesh(geo, mat.clone());
+        m.position.copy(worldPos);
+        const vel = new THREE.Vector3(
+          (Math.random() - 0.5) * 0.16,
+          Math.random() * 0.14 + 0.04,
+          (Math.random() - 0.5) * 0.16
+        );
+        particleGroup.add(m);
+        particles.push({ mesh: m, vel, life: 1.0 });
+      }
+    }
+
+    function checkVictory() {
+      const remaining = puzzleParts.filter(p => !p.placed).length;
+      updateHUD();
+      if (remaining === 0) {
+        gameState = 'ASSEMBLED';
+        ghostRoot.visible = false;
+        playSound('roar');
+        const elapsed = ((performance.now() - puzzleStartTime) / 1000).toFixed(1);
+        document.getElementById('victory-stats').textContent = `耗時 ${elapsed} 秒完成 ${puzzleParts.length} 塊立體拼圖！`;
+        document.getElementById('victory-banner').classList.add('show');
+        updateHUD();
+      }
+    }
+
+    // =========================================================================
+    // 7. Pointer Raycasting: Click to Explode & 3D Drag-and-Drop Snap
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const dragPlane = new THREE.Plane();
+    const dragOffset = new THREE.Vector3();
+    const intersectPoint = new THREE.Vector3();
+
+    let hoveredPart = null;
+    let draggedPart = null;
+    let pointerDownPos = { x: 0, y: 0 };
+    let highlightedGhost = null;
+
+    const SNAP_THRESHOLD = 2.1;
+    const SCREEN_SNAP_PX = 115;
+    const tooltip = document.getElementById('part-tooltip');
+
+    // Glowing 3D Guide Line from dragged part to its target slot
+    const guideGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+    const guideMat = new THREE.LineBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.75 });
+    const guideLine = new THREE.Line(guideGeo, guideMat);
+    guideLine.visible = false;
+    scene.add(guideLine);
+
+    function getScreenPos(vec3) {
+      const v = vec3.clone().project(camera);
+      const rect = renderer.domElement.getBoundingClientRect();
+      return {
+        x: (v.x * 0.5 + 0.5) * rect.width + rect.left,
+        y: (-v.y * 0.5 + 0.5) * rect.height + rect.top
+      };
+    }
+
+    function getSnapMetrics(part, clientX, clientY) {
+      const dist3D = part.group.position.distanceTo(part.targetPos);
+      const targetScreen = getScreenPos(part.targetPos);
+      const partScreen = getScreenPos(part.group.position);
+      const partScreenDist = Math.hypot(partScreen.x - targetScreen.x, partScreen.y - targetScreen.y);
+      const cursorScreenDist = (clientX !== undefined && clientY !== undefined)
+        ? Math.hypot(clientX - targetScreen.x, clientY - targetScreen.y)
+        : Infinity;
+      const minScreenDist = Math.min(partScreenDist, cursorScreenDist);
+      const ready = (dist3D < SNAP_THRESHOLD) || (minScreenDist < SCREEN_SNAP_PX);
+      return { dist3D, minScreenDist, ready };
+    }
+
+    function updateGuideLine(part, ready) {
+      if (!part) {
+        guideLine.visible = false;
+        return;
+      }
+      const posAttr = guideLine.geometry.attributes.position;
+      posAttr.setXYZ(0, part.group.position.x, part.group.position.y, part.group.position.z);
+      posAttr.setXYZ(1, part.targetPos.x, part.targetPos.y, part.targetPos.z);
+      posAttr.needsUpdate = true;
+      guideLine.material.color.setHex(ready ? 0xfbbf24 : 0x2dd4bf);
+      guideLine.visible = true;
+    }
+
+    function setPartEmissive(part, hex, intensity) {
+      part.group.traverse(obj => {
+        if (obj.isMesh && obj.material && obj.material.emissive && obj.material !== eyeGlowMat && obj.material !== dorsalGlowMat) {
+          if (!obj.userData.origEmissive) {
+            obj.userData.origEmissive = obj.material.emissive.clone();
+            obj.userData.origEmissiveInt = obj.material.emissiveIntensity || 0;
+          }
+          if (!obj.userData.clonedMat) {
+            obj.material = obj.material.clone();
+            obj.userData.clonedMat = true;
+          }
+          obj.material.emissive.setHex(hex);
+          obj.material.emissiveIntensity = intensity;
+        }
+      });
+    }
+
+    function clearPartEmissive(part) {
+      part.group.traverse(obj => {
+        if (obj.isMesh && obj.material && obj.material.emissive && obj.userData.origEmissive && obj.material !== eyeGlowMat && obj.material !== dorsalGlowMat) {
+          obj.material.emissive.copy(obj.userData.origEmissive);
+          obj.material.emissiveIntensity = obj.userData.origEmissiveInt;
+        }
+      });
+    }
+
+    function setGhostHighlight(part, active, readyToSnap = false) {
+      if (!part) return;
+      part.ghostGroup.traverse(obj => {
+        if (obj.isMesh) {
+          if (obj.material.wireframe) {
+            obj.material.color.setHex(readyToSnap ? 0xfbbf24 : (active ? 0x5eead4 : 0x2dd4bf));
+            obj.material.opacity = readyToSnap ? 0.85 : (active ? 0.55 : 0.22);
+          } else {
+            obj.material.color.setHex(readyToSnap ? 0xf59e0b : (active ? 0x2dd4bf : 0x38bdf8));
+            obj.material.opacity = readyToSnap ? 0.45 : (active ? 0.28 : 0.14);
+          }
+        }
+      });
+    }
+
+    function getPartById(id) {
+      return puzzleParts.find(p => p.id === id);
+    }
+
+    function updatePointer(e) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', e => {
+      updatePointer(e);
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+
+      if (gameState === 'PUZZLE') {
+        raycaster.setFromCamera(pointer, camera);
+        const unplacedMeshes = [];
+        puzzleParts.forEach(p => {
+          if (!p.placed) p.group.traverse(o => { if (o.isMesh) unplacedMeshes.push(o); });
+        });
+        const hits = raycaster.intersectObjects(unplacedMeshes, false);
+        if (hits.length > 0) {
+          const part = getPartById(hits[0].object.userData.partId);
+          if (part && !part.placed) {
+            draggedPart = part;
+            controls.enabled = false;
+            const camDir = new THREE.Vector3();
+            camera.getWorldDirection(camDir);
+            dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), hits[0].point);
+            if (raycaster.ray.intersectPlane(dragPlane, intersectPoint)) {
+              dragOffset.copy(part.group.position).sub(intersectPoint);
+            }
+            setGhostHighlight(part, true, false);
+            updateGuideLine(part, false);
+            highlightedGhost = part;
+            renderer.domElement.style.cursor = 'grabbing';
+          }
+        }
+      }
+    });
+
+    renderer.domElement.addEventListener('pointermove', e => {
+      updatePointer(e);
+
+      if (draggedPart) {
+        raycaster.setFromCamera(pointer, camera);
+        if (raycaster.ray.intersectPlane(dragPlane, intersectPoint)) {
+          draggedPart.group.position.copy(intersectPoint.add(dragOffset));
+          if (draggedPart.group.position.y < 0.45) draggedPart.group.position.y = 0.45;
+
+          const { dist3D, minScreenDist, ready } = getSnapMetrics(draggedPart, e.clientX, e.clientY);
+
+          // Magnetic depth & orientation pull when cursor/piece approaches target slot on screen
+          if (minScreenDist < 170) {
+            const pull = Math.max(0, Math.min(1, 1 - (minScreenDist - 45) / 125));
+            draggedPart.group.position.lerp(draggedPart.targetPos, pull * 0.65);
+            draggedPart.group.quaternion.slerpQuaternions(draggedPart.scatterQuat, draggedPart.targetQuat, Math.max(0.25, pull));
+          } else {
+            const orientBlend = Math.max(0, Math.min(1, 1 - (dist3D - SNAP_THRESHOLD) / 3.5));
+            draggedPart.group.quaternion.slerpQuaternions(draggedPart.scatterQuat, draggedPart.targetQuat, orientBlend);
+          }
+
+          setGhostHighlight(draggedPart, true, ready);
+          setPartEmissive(draggedPart, ready ? 0xfbbf24 : 0x2dd4bf, ready ? 0.55 : 0.35);
+          updateGuideLine(draggedPart, ready);
+
+          if (ready) {
+            tooltip.textContent = '✨ 對準了！放開滑鼠即可拼合';
+            tooltip.style.left = e.clientX + 'px';
+            tooltip.style.top = e.clientY + 'px';
+            tooltip.style.opacity = '1';
+          } else {
+            tooltip.style.opacity = '0';
+          }
+        }
+        return;
+      }
+
+      // Hover detection
+      raycaster.setFromCamera(pointer, camera);
+      const targetMeshes = [];
+      puzzleParts.forEach(p => {
+        if (gameState === 'ASSEMBLED' || !p.placed) {
+          p.group.traverse(o => { if (o.isMesh) targetMeshes.push(o); });
+        }
+      });
+      const hits = raycaster.intersectObjects(targetMeshes, false);
+
+      if (hoveredPart && (!hits.length || hits[0].object.userData.partId !== hoveredPart.id)) {
+        clearPartEmissive(hoveredPart);
+        hoveredPart = null;
+      }
+
+      if (hits.length > 0) {
+        const part = getPartById(hits[0].object.userData.partId);
+        if (part) {
+          hoveredPart = part;
+          if (gameState === 'PUZZLE' && !part.placed) {
+            setPartEmissive(part, 0x2dd4bf, 0.38);
+            renderer.domElement.style.cursor = 'grab';
+            tooltip.textContent = part.name;
+            tooltip.style.left = e.clientX + 'px';
+            tooltip.style.top = e.clientY + 'px';
+            tooltip.style.opacity = '1';
+          } else if (gameState === 'ASSEMBLED') {
+            renderer.domElement.style.cursor = 'pointer';
+            tooltip.textContent = '點擊怪獸分解拼圖';
+            tooltip.style.left = e.clientX + 'px';
+            tooltip.style.top = e.clientY + 'px';
+            tooltip.style.opacity = '1';
+          }
+        }
+      } else {
+        renderer.domElement.style.cursor = 'default';
+        tooltip.style.opacity = '0';
+      }
+    });
+
+    renderer.domElement.addEventListener('pointerup', e => {
+      const moveDist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+
+      if (draggedPart) {
+        const { ready } = getSnapMetrics(draggedPart, e.clientX, e.clientY);
+        if (ready || moveDist < 6) {
+          draggedPart.group.position.copy(draggedPart.targetPos);
+          draggedPart.group.quaternion.copy(draggedPart.targetQuat);
+          draggedPart.placed = true;
+          clearPartEmissive(draggedPart);
+          setGhostHighlight(draggedPart, false, false);
+          spawnSnapParticles(draggedPart.targetPos);
+          playSound('snap');
+          checkVictory();
+        } else {
+          clearPartEmissive(draggedPart);
+          setGhostHighlight(draggedPart, false, false);
+        }
+        updateGuideLine(null, false);
+        tooltip.style.opacity = '0';
+        draggedPart = null;
+        highlightedGhost = null;
+        controls.enabled = true;
+        renderer.domElement.style.cursor = 'default';
+        return;
+      }
+
+      // Click on assembled monster -> Explode!
+      if (gameState === 'ASSEMBLED' && moveDist < 6) {
+        updatePointer(e);
+        raycaster.setFromCamera(pointer, camera);
+        const allMeshes = [];
+        monsterRoot.traverse(o => { if (o.isMesh) allMeshes.push(o); });
+        const hits = raycaster.intersectObjects(allMeshes, false);
+        if (hits.length > 0) {
+          explodeMonster();
+        }
+      }
+    });
+
+    // =========================================================================
+    // 8. UI Controls & HUD Updates
+    // =========================================================================
+    function updateHUD() {
+      const total = puzzleParts.length || 12;
+      const placed = puzzleParts.filter(p => p.placed).length;
+      const speciesLabels = {
+        mosasaurus: '蒼龍',
+        plesiosaurus: '蛇頸龍',
+        pterodactyl: '翼手龍',
+        godzilla: '哥吉拉型',
+        trex: '暴龍型',
+        ghidorah: '三頭龍 (基多拉型)',
+        orochi: '八岐大蛇',
+        yinglong: '應龍'
+      };
+      document.getElementById('species-badge').textContent = speciesLabels[activeSpecies] || '怪獸';
+      document.getElementById('progress-text').textContent = `${placed} / ${total}`;
+      document.getElementById('progress-fill').style.width = `${(placed / total) * 100}%`;
+
+      const statusText = document.getElementById('status-text');
+      const instrText = document.getElementById('instruction-text');
+      const dot = document.getElementById('status-dot');
+      const btnExplode = document.getElementById('btn-explode');
+      const btnHint = document.getElementById('btn-hint');
+      const btnAssemble = document.getElementById('btn-assemble');
+
+      if (gameState === 'ASSEMBLED') {
+        statusText.textContent = '狀態：完整型態（點擊怪獸分解）';
+        instrText.textContent = `點擊立體怪獸本體即可分解成 ${total} 塊 3D 拼圖；拖曳空白處可旋轉與縮放視角`;
+        dot.classList.remove('puzzle');
+        btnExplode.disabled = false;
+        btnHint.disabled = true;
+        btnAssemble.disabled = true;
+      } else {
+        statusText.textContent = `狀態：拼圖挑戰中（剩餘 ${total - placed} 塊）`;
+        instrText.textContent = '拖曳散落的部位到中央半透明輪廓即可磁吸拼回（拖曳空白處可旋轉視角）';
+        dot.classList.add('puzzle');
+        btnExplode.disabled = true;
+        btnHint.disabled = false;
+        btnAssemble.disabled = false;
+      }
+    }
+
+    document.getElementById('btn-generate').addEventListener('click', () => {
+      currentSeed = Math.floor(Math.random() * 999999);
+      const choice = document.getElementById('species-select').value;
+      document.getElementById('victory-banner').classList.remove('show');
+      buildMonster(choice, currentSeed);
+    });
+
+    document.getElementById('species-select').addEventListener('change', (e) => {
+      currentSeed = Math.floor(Math.random() * 999999);
+      document.getElementById('victory-banner').classList.remove('show');
+      buildMonster(e.target.value, currentSeed);
+    });
+
+    // Binary STL uses millimetres by convention and Z as the build-plate up axis.
+    function encodeBinarySTL(triangles) {
+      const buffer = new ArrayBuffer(84 + triangles.length * 50);
+      const view = new DataView(buffer);
+      const header = 'Monster Puzzle | millimetres | Z up | mesh repair required';
+      for(let i=0;i<header.length;i++) view.setUint8(i,header.charCodeAt(i));
+      view.setUint32(80,triangles.length,true);
+      let offset=84;
+      for(const tri of triangles) {
+        const [a,b,c]=tri;
+        const ux=b[0]-a[0],uy=b[1]-a[1],uz=b[2]-a[2];
+        const vx=c[0]-a[0],vy=c[1]-a[1],vz=c[2]-a[2];
+        const normal=[uy*vz-uz*vy,uz*vx-ux*vz,ux*vy-uy*vx];
+        const magnitude=Math.hypot(...normal)||1;
+        for(const value of [...normal.map(n=>n/magnitude),...a,...b,...c]) {
+          view.setFloat32(offset,value,true);offset+=4;
+        }
+        view.setUint16(offset,0,true);offset+=2;
+      }
+      return buffer;
+    }
+
+    function exportMonsterSTL() {
+      const status=document.getElementById('print-status');
+      const heightInput=document.getElementById('print-height');
+      if(!heightInput.reportValidity()) return;
+      const height=Number(heightInput.value);
+      if(!Number.isFinite(height)||height<20||height>1000) {
+        status.textContent='請輸入 20–1000 mm 的高度。';return;
+      }
+      const button=document.getElementById('btn-export-stl');
+      button.disabled=true;
+      try {
+        // Always reconstruct target poses, even during scattering or dragging.
+        monsterRoot.updateWorldMatrix(true,true);
+        const modelBounds=new THREE.Box3();
+        const pieces=puzzleParts.map(part=>{
+          const target=new THREE.Matrix4().compose(part.targetPos,part.targetQuat,new THREE.Vector3(1,1,1));
+          const inverse=part.group.matrixWorld.clone().invert();
+          const triangles=[];
+          const bounds=new THREE.Box3();
+          part.group.traverse(obj=>{
+            if(!obj.isMesh) return;
+            const matrix=new THREE.Matrix4().multiplyMatrices(target,inverse).multiply(obj.matrixWorld);
+            const geometry=obj.geometry,position=geometry.attributes.position,index=geometry.index;
+            const count=index?index.count:position.count;
+            for(let i=0;i+2<count;i+=3) {
+              const vertices=[0,1,2].map(j=>new THREE.Vector3().fromBufferAttribute(position,index?index.getX(i+j):i+j).applyMatrix4(matrix));
+              if(!vertices.every(v=>Number.isFinite(v.x)&&Number.isFinite(v.y)&&Number.isFinite(v.z))) throw new Error('模型含無效座標：'+part.name+' / '+(obj.name||geometry.type));
+              const cross=new THREE.Vector3().subVectors(vertices[1],vertices[0]).cross(new THREE.Vector3().subVectors(vertices[2],vertices[0]));
+              if(cross.lengthSq()<1e-20) continue;
+              // Keep outward-facing winding if a part has a mirrored transform.
+              if(matrix.determinant()<0) [vertices[1],vertices[2]]=[vertices[2],vertices[1]];
+              vertices.forEach(v=>{bounds.expandByPoint(v);modelBounds.expandByPoint(v);});
+              triangles.push(vertices);
+            }
+          });
+          return {triangles,bounds};
+        });
+        const dimensions=modelBounds.getSize(new THREE.Vector3());
+        if(!Number.isFinite(dimensions.y)||dimensions.y<=0) throw new Error('沒有可匯出的模型');
+        const scale=height/dimensions.y;
+        const separated=document.getElementById('print-mode').value==='parts';
+        const columns=Math.ceil(Math.sqrt(pieces.length));
+        const cellX=Math.max(...pieces.map(p=>(p.bounds.max.x-p.bounds.min.x)*scale))+8;
+        const cellY=Math.max(...pieces.map(p=>(p.bounds.max.z-p.bounds.min.z)*scale))+8;
+        const triangles=[];
+        pieces.forEach((piece,i)=>piece.triangles.forEach(triangle=>{
+          triangles.push(triangle.map(v=>separated
+            ? [(v.x-piece.bounds.min.x)*scale+(i%columns)*cellX,
+               (piece.bounds.max.z-v.z)*scale+Math.floor(i/columns)*cellY,
+               (v.y-piece.bounds.min.y)*scale]
+            : [(v.x-modelBounds.min.x)*scale,(modelBounds.max.z-v.z)*scale,(v.y-modelBounds.min.y)*scale]));
+        }));
+        if(!triangles.length) throw new Error('沒有可匯出的三角面');
+        const buffer=encodeBinarySTL(triangles);
+        const url=URL.createObjectURL(new Blob([buffer],{type:'model/stl'}));
+        const link=document.createElement('a');link.href=url;
+        link.download=`monster_${activeSpecies}_${separated?'parts-'+pieces.length:'whole'}_${height}mm.stl`;
+        document.body.appendChild(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+        const box=new THREE.Box3();
+        triangles.forEach(t=>t.forEach(v=>box.expandByPoint(new THREE.Vector3(...v))));
+        const size=box.getSize(new THREE.Vector3());
+        status.textContent=`已匯出 ${triangles.length.toLocaleString()} 個三角面；尺寸（寬 × 深 × 高）：${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} mm。請先在切片軟體檢查。`;
+      } catch(error) {
+        console.error(error);status.textContent='匯出失敗：'+error.message;
+      } finally { button.disabled=false; }
+    }
+    document.getElementById('btn-export-stl').addEventListener('click',exportMonsterSTL);
+
+    document.getElementById('piece-count').addEventListener('change', () => {
+      document.getElementById('victory-banner').classList.remove('show');
+      tooltip.style.opacity = '0';
+      buildMonster(activeSpecies, currentSeed);
+    });
+
+    document.getElementById('btn-explode').addEventListener('click', explodeMonster);
+    document.getElementById('btn-assemble').addEventListener('click', autoAssembleAll);
+
+    document.getElementById('btn-hint').addEventListener('click', () => {
+      if (gameState !== 'PUZZLE') return;
+      const nextPart = puzzleParts.find(p => !p.placed);
+      if (!nextPart) return;
+      setPartEmissive(nextPart, 0xfbbf24, 0.85);
+      setGhostHighlight(nextPart, true, true);
+      setTimeout(() => {
+        if (!nextPart.placed && draggedPart !== nextPart) {
+          clearPartEmissive(nextPart);
+          setGhostHighlight(nextPart, false, false);
+        }
+      }, 1800);
+    });
+
+    document.getElementById('btn-sound').addEventListener('click', (e) => {
+      soundEnabled = !soundEnabled;
+      e.target.textContent = soundEnabled ? '🔊' : '🔇';
+    });
+
+    document.getElementById('btn-victory-explode').addEventListener('click', explodeMonster);
+    document.getElementById('btn-victory-new').addEventListener('click', () => {
+      currentSeed = Math.floor(Math.random() * 999999);
+      document.getElementById('victory-banner').classList.remove('show');
+      buildMonster(document.getElementById('species-select').value, currentSeed);
+    });
+
+    // =========================================================================
+    // 9. Main Animation Loop
+    // =========================================================================
+    const clock = new THREE.Clock();
+
+    function easeOutBack(x) {
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.getElapsedTime();
+
+      if (gameState === 'EXPLODING') {
+        explodeProgress += dt * 1.45;
+        const p = Math.min(explodeProgress, 1);
+        const eased = easeOutBack(p);
+        puzzleParts.forEach(part => {
+          part.group.position.lerpVectors(part.animStartPos, part.scatterPos, eased);
+          part.group.quaternion.slerpQuaternions(part.animStartQuat, part.scatterQuat, Math.min(p, 1));
+        });
+        if (p >= 1) {
+          gameState = 'PUZZLE';
+          updateHUD();
+        }
+      } else if (gameState === 'ASSEMBLING') {
+        assembleProgress += dt * 1.65;
+        const p = Math.min(assembleProgress, 1);
+        const eased = 1 - Math.pow(1 - p, 3);
+        puzzleParts.forEach(part => {
+          if (!part.placed) {
+            part.group.position.lerpVectors(part.animStartPos, part.targetPos, eased);
+            part.group.quaternion.slerpQuaternions(part.animStartQuat, part.targetQuat, eased);
+          }
+        });
+        if (p >= 1) {
+          puzzleParts.forEach(part => {
+            part.placed = true;
+            part.group.position.copy(part.targetPos);
+            part.group.quaternion.copy(part.targetQuat);
+          });
+          checkVictory();
+        }
+      } else if (gameState === 'ASSEMBLED') {
+        // Subtle lifelike breathing & dorsal pulse
+        monsterRoot.position.y = Math.sin(t * 1.8) * 0.035;
+        if (dorsalGlowMat && activeSpecies === 'godzilla') {
+          dorsalGlowMat.emissiveIntensity = 0.55 + Math.sin(t * 2.6) * 0.25;
+        }
+      } else if (gameState === 'PUZZLE') {
+        // Gentle floating bob for unplaced parts (when not dragged)
+        puzzleParts.forEach((part, idx) => {
+          if (!part.placed && part !== draggedPart) {
+            part.group.position.y += Math.sin(t * 2.0 + idx) * 0.0018;
+          }
+        });
+      }
+
+      // Update Snap Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.mesh.position.add(pt.vel);
+        pt.vel.y -= 0.005;
+        pt.life -= dt * 2.1;
+        pt.mesh.material.opacity = Math.max(0, pt.life);
+        pt.mesh.scale.setScalar(Math.max(0.01, pt.life));
+        if (pt.life <= 0) {
+          particleGroup.remove(pt.mesh);
+          particles.splice(i, 1);
+        }
+      }
+
+      // Update Ambient Environment Particles (Embers, Bubbles, Venus Dust, Clouds)
+      for (let i = 0; i < envParticles.length; i++) {
+        const ep = envParticles[i];
+        ep.mesh.position.x += ep.vx;
+        ep.mesh.position.y += ep.vy;
+        ep.mesh.position.z += ep.vz;
+        if (ep.maxY && ep.mesh.position.y > ep.maxY) {
+          ep.mesh.position.y = 0.1;
+        }
+        if (ep.wrapX && ep.mesh.position.x > ep.wrapX) {
+          ep.mesh.position.x = -ep.wrapX;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    document.getElementById('bg-select').addEventListener('change', (e) => {
+      setEnvironment(e.target.value);
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // Initial Auto-Generate
+    setEnvironment('studio');
+    buildMonster('godzilla', currentSeed);
+    animate();
+  </script>
+</body>
+</html>
