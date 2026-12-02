@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>立體怪獸拼圖 — STL 座標修正版 v7</title>
+  <title>立體怪獸拼圖 — STL 修復版 v8</title>
   <style>
     :root {
       --bg: #080c12;
@@ -196,7 +196,7 @@
       <button id="btn-assemble" disabled>⚡ 自動拼回</button>
       <button id="btn-sound" title="切換音效">🔊</button>
     </div>
-    <details class="panel-group" style="display:block;max-width:390px">
+    <details class="panel-group" style="display:block;max-width:390px;max-height:70vh;overflow:auto">
       <summary style="cursor:pointer;padding:5px">🖨️ 3D 列印匯出</summary>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">
         <select id="print-mode" aria-label="匯出排列方式">
@@ -209,7 +209,14 @@
         <button id="btn-export-stl" class="primary">下載 STL</button>
       </div>
       <p style="font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0">以完整怪獸高度等比例縮放，匯出不含場景、顏色與鱗片貼圖。零件版共用相同比例，各件分開放平至底面；未加入組裝榫頭。模型含相交網格與薄片，請先在切片軟體修復網格，檢查壁厚、尺寸及支撐後再列印。</p>
-      <div id="print-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5"></div>
+      <label style="display:block;font-size:12px;margin:8px 0"><input id="repair-on-export" type="checkbox" checked /> 匯出時執行基本網格修復</label>
+      <div id="print-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;white-space:pre-line"></div>
+      <hr style="border:0;border-top:1px solid var(--border);margin:12px 0" />
+      <strong style="font-size:13px">修復現有 STL</strong>
+      <input id="repair-file" type="file" accept=".stl" aria-label="選擇要修復的 STL" style="display:block;width:100%;margin:8px 0" />
+      <button id="btn-repair-stl">修復並下載 STL</button>
+      <p style="font-size:12px;line-height:1.6;color:var(--muted)">檔案只在本機處理，最多 40 MB／40 萬面。以毫米解讀座標，保留原尺寸；清除無效、零面積、重複面，以 0.00001 mm 精度合併座標並校正面朝向。不自動補洞或合併相交實體。STL 不記錄單位，匯入與列印時請確認單位一致。</p>
+      <div id="repair-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.6;white-space:pre-line;max-height:180px;overflow:auto"></div>
     </details>
   </div>
 
@@ -2434,6 +2441,133 @@
       buildMonster(e.target.value, currentSeed);
     });
 
+    // Conservative STL cleanup: no hole filling or boolean solid union.
+    function parseSTL(buffer) {
+      const view=new DataView(buffer), triangles=[];
+      if(buffer.byteLength>=84) {
+        const count=view.getUint32(80,true);
+        if(84+count*50===buffer.byteLength) {
+          if(count>400000) throw new Error('最多支援 400,000 個三角面');
+          for(let i=0;i<count;i++) {
+            const triangle=[];
+            for(let j=0;j<3;j++) {
+              const offset=84+i*50+12+j*12;
+              triangle.push([0,4,8].map(k=>view.getFloat32(offset+k,true)));
+            }
+            triangles.push(triangle);
+          }
+          return triangles;
+        }
+      }
+      const text=new TextDecoder().decode(buffer);
+      if(!/^\s*solid\b/i.test(text)||! /\bendsolid\b/i.test(text)) throw new Error('無法辨識 STL，請使用標準二進位或 ASCII STL');
+      const facets=text.match(/facet\s+normal\b[\s\S]*?endfacet/gi)||[];
+      if(!facets.length || facets.length>400000) throw new Error('STL 為空或超過 400,000 個三角面');
+      const number='[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][-+]?\\d+)?';
+      for(const facet of facets) {
+        const regex=new RegExp('\\bvertex\\s+('+number+')\\s+('+number+')\\s+('+number+')','gi');
+        const vertices=[...facet.matchAll(regex)].map(m=>m.slice(1,4).map(Number));
+        if(vertices.length!==3) throw new Error('ASCII STL 三角面格式不完整');
+        triangles.push(vertices);
+      }
+      return triangles;
+    }
+
+    function repairSTL(triangles) {
+      const tolerance=0.00001; // mm: only snap numerical noise, never bridge visible gaps.
+      const vertices=[],vertexMap=new Map(),faces=[],seen=new Set();
+      const report={input:triangles.length,invalid:0,degenerate:0,duplicate:0,flipped:0,boundary:0,nonManifold:0,conflicts:0,components:0};
+      for(const triangle of triangles) {
+        if(triangle.length!==3 || !triangle.every(v=>v.length===3 && v.every(n=>Number.isFinite(n)&&Math.abs(n)<=1e7))) {report.invalid++;continue;}
+        const points=triangle.map(v=>v.map(n=>Math.round(n/tolerance)*tolerance));
+        const [a,b,c]=points;
+        const u=b.map((n,i)=>n-a[i]),v=c.map((n,i)=>n-a[i]);
+        const cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+        if(Math.hypot(...cross)<=tolerance*tolerance) {report.degenerate++;continue;}
+        const ids=points.map(p=>{
+          const key=p.map(n=>Math.round(n/tolerance)).join(',');
+          if(!vertexMap.has(key)) {vertexMap.set(key,vertices.length);vertices.push(p);}
+          return vertexMap.get(key);
+        });
+        const key=[...ids].sort((a,b)=>a-b).join(',');
+        if(seen.has(key)) {report.duplicate++;continue;}
+        seen.add(key);faces.push(ids);
+      }
+      if(!faces.length) throw new Error('清理後沒有有效三角面，未產生修復檔');
+      const edges=new Map();
+      faces.forEach((face,fi)=>{
+        for(let i=0;i<3;i++) {
+          const a=face[i],b=face[(i+1)%3],key=Math.min(a,b)+','+Math.max(a,b);
+          if(!edges.has(key)) edges.set(key,[]);
+          edges.get(key).push({fi,direction:a<b?1:-1});
+        }
+      });
+      const adjacency=faces.map(()=>[]),open=new Set();
+      for(const incident of edges.values()) {
+        if(incident.length===1) report.boundary++;
+        if(incident.length>2) report.nonManifold++;
+        if(incident.length!==2) {incident.forEach(e=>open.add(e.fi));continue;}
+        const [a,b]=incident,flip=a.direction===b.direction?1:0;
+        adjacency[a.fi].push([b.fi,flip]);adjacency[b.fi].push([a.fi,flip]);
+      }
+      const flips=new Int8Array(faces.length).fill(-1);
+      for(let start=0;start<faces.length;start++) {
+        if(flips[start]>=0) continue;
+        report.components++;
+        const queue=[start];flips[start]=0;let closed=true,conflict=false;
+        for(let cursor=0;cursor<queue.length;cursor++) {
+          const fi=queue[cursor];if(open.has(fi)) closed=false;
+          for(const [neighbor,xor] of adjacency[fi]) {
+            const expected=flips[fi]^xor;
+            if(flips[neighbor]<0){flips[neighbor]=expected;queue.push(neighbor);}
+            else if(flips[neighbor]!==expected) conflict=true;
+          }
+        }
+        if(conflict) {report.conflicts++;queue.forEach(fi=>flips[fi]=0);continue;}
+        if(closed) {
+          const origin=vertices[faces[queue[0]][0]];
+          let volume=0;
+          for(const fi of queue) {
+            const points=faces[fi].map(id=>vertices[id].map((n,i)=>n-origin[i]));
+            const [a,b,c]=points;
+            volume+=(a[0]*(b[1]*c[2]-b[2]*c[1])+a[1]*(b[2]*c[0]-b[0]*c[2])+a[2]*(b[0]*c[1]-b[1]*c[0]))*(flips[fi]?-1:1);
+          }
+          if(volume<0) queue.forEach(fi=>flips[fi]^=1);
+        }
+      }
+      const output=faces.map((face,i)=>{
+        if(flips[i]){report.flipped++;return [face[0],face[2],face[1]].map(id=>vertices[id]);}
+        return face.map(id=>vertices[id]);
+      });
+      report.output=output.length;
+      return {triangles:output,report};
+    }
+
+    function repairReportText(r) {
+      return `三角面 ${r.input.toLocaleString()} → ${r.output.toLocaleString()}；移除無效 ${r.invalid}、零面積 ${r.degenerate}、重複 ${r.duplicate}；翻轉朝向 ${r.flipped}。\n檢出開口邊 ${r.boundary}、非流形邊 ${r.nonManifold}、朝向衝突區 ${r.conflicts}，共 ${r.components} 個連通區。\n${r.boundary||r.nonManifold||r.conflicts?'仍有網格問題，需在切片／建模軟體處理。':'未檢出開口邊或多面共邊問題；不代表已通過完整列印驗證。'} 相交、自交、內殼、壁厚與支撐未檢查。`;
+    }
+
+    function downloadRepairedSTL(buffer,name) {
+      const url=URL.createObjectURL(new Blob([buffer],{type:'model/stl'}));
+      const link=document.createElement('a');link.href=url;link.download=name;
+      document.body.appendChild(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    }
+
+    async function repairUploadedSTL() {
+      const file=document.getElementById('repair-file').files[0];
+      const status=document.getElementById('repair-status'),button=document.getElementById('btn-repair-stl');
+      if(!file){status.textContent='請先選擇 STL 檔案。';return;}
+      if(file.size>40*1024*1024){status.textContent='檔案上限為 40 MB。';return;}
+      button.disabled=true;status.textContent='正在讀取與修復…';
+      try {
+        const result=repairSTL(parseSTL(await file.arrayBuffer()));
+        downloadRepairedSTL(encodeBinarySTL(result.triangles),file.name.replace(/\.stl$/i,'')+'_repaired.stl');
+        status.textContent='已下載基本修復檔。\n'+repairReportText(result.report);
+      } catch(error){status.textContent='修復失敗：'+error.message;}
+      finally {button.disabled=false;}
+    }
+
     // Binary STL uses millimetres by convention and Z as the build-plate up axis.
     function encodeBinarySTL(triangles) {
       const buffer = new ArrayBuffer(84 + triangles.length * 50);
@@ -2509,7 +2643,8 @@
             : [(v.x-modelBounds.min.x)*scale,(modelBounds.max.z-v.z)*scale,(v.y-modelBounds.min.y)*scale]));
         }));
         if(!triangles.length) throw new Error('沒有可匯出的三角面');
-        const buffer=encodeBinarySTL(triangles);
+        const repaired=document.getElementById('repair-on-export').checked ? repairSTL(triangles) : null;
+        const buffer=encodeBinarySTL(repaired ? repaired.triangles : triangles);
         const url=URL.createObjectURL(new Blob([buffer],{type:'model/stl'}));
         const link=document.createElement('a');link.href=url;
         link.download=`monster_${activeSpecies}_${separated?'parts-'+pieces.length:'whole'}_${height}mm.stl`;
@@ -2519,10 +2654,12 @@
         triangles.forEach(t=>t.forEach(v=>box.expandByPoint(new THREE.Vector3(...v))));
         const size=box.getSize(new THREE.Vector3());
         status.textContent=`已匯出 ${triangles.length.toLocaleString()} 個三角面；尺寸（寬 × 深 × 高）：${size.x.toFixed(1)} × ${size.y.toFixed(1)} × ${size.z.toFixed(1)} mm。請先在切片軟體檢查。`;
+        if(repaired) status.textContent+='\n'+repairReportText(repaired.report);
       } catch(error) {
         console.error(error);status.textContent='匯出失敗：'+error.message;
       } finally { button.disabled=false; }
     }
+    document.getElementById('btn-repair-stl').addEventListener('click',repairUploadedSTL);
     document.getElementById('btn-export-stl').addEventListener('click',exportMonsterSTL);
 
     document.getElementById('piece-count').addEventListener('change', () => {
