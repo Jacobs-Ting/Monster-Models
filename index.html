@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>立體怪獸拼圖 — 龍頸缺口修正版 v9</title>
+  <title>立體怪獸拼圖 — 彩色 3MF 匯出版 v10</title>
   <style>
     :root {
       --bg: #080c12;
@@ -200,16 +200,17 @@
       <summary style="cursor:pointer;padding:5px">🖨️ 3D 列印匯出</summary>
       <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px">
         <select id="print-mode" aria-label="匯出排列方式">
-          <option value="whole">完整怪獸 STL</option>
-          <option value="parts">分開排列零件 STL</option>
+          <option value="whole">完整怪獸</option>
+          <option value="parts">分開排列零件</option>
         </select>
         <label for="print-height">整體高度</label>
         <input id="print-height" type="number" min="20" max="1000" step="1" value="100" style="width:70px;padding:6px" />
         <span>mm</span>
         <button id="btn-export-stl" class="primary">下載 STL</button>
+        <button id="btn-export-3mf" class="primary">下載彩色 3MF</button>
       </div>
-      <p style="font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0">以完整怪獸高度等比例縮放，匯出不含場景、顏色與鱗片貼圖。零件版共用相同比例，各件分開放平至底面；未加入組裝榫頭。模型含相交網格與薄片，請先在切片軟體修復網格，檢查壁厚、尺寸及支撐後再列印。</p>
-      <label style="display:block;font-size:12px;margin:8px 0"><input id="repair-on-export" type="checkbox" checked /> 匯出時執行基本網格修復</label>
+      <p style="font-size:12px;line-height:1.6;color:var(--muted);margin:8px 0">以完整怪獸高度等比例縮放，STL 不含場景、顏色與鱗片貼圖；彩色 3MF 包含部位色與鱗片彩色貼圖，不含金屬反光、發光及凹凸效果。零件版共用相同比例，各件分開放平至底面；未加入組裝榫頭。模型含相交網格與薄片，請先在切片軟體修復網格，檢查壁厚、尺寸及支撐後再列印。</p>
+      <label style="display:block;font-size:12px;margin:8px 0"><input id="repair-on-export" type="checkbox" checked /> STL 匯出時執行基本網格修復（3MF 保留原始貼圖對應，不套用此修復）</label>
       <div id="print-status" role="status" aria-live="polite" style="font-size:12px;line-height:1.5;white-space:pre-line"></div>
       <hr style="border:0;border-top:1px solid var(--border);margin:12px 0" />
       <strong style="font-size:13px">修復現有 STL</strong>
@@ -2451,6 +2452,125 @@
       buildMonster(e.target.value, currentSeed);
     });
 
+    // Uncompressed ZIP/OPC writer: self-contained, no additional CDN dependency.
+    function zip3MF(files) {
+      const enc=new TextEncoder(),local=[],central=[];let offset=0;
+      const crc=data=>{let c=0xffffffff;for(const byte of data){c^=byte;for(let k=0;k<8;k++)c=(c>>>1)^((c&1)?0xedb88320:0);}return (c^0xffffffff)>>>0;};
+      for(const file of files){
+        const name=enc.encode(file.name),data=typeof file.data==='string'?enc.encode(file.data):file.data;
+        const sum=crc(data),h=new Uint8Array(30+name.length),v=new DataView(h.buffer);
+        v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(12,33,true);
+        v.setUint32(14,sum,true);v.setUint32(18,data.length,true);v.setUint32(22,data.length,true);v.setUint16(26,name.length,true);h.set(name,30);
+        const c=new Uint8Array(46+name.length),w=new DataView(c.buffer);
+        w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint16(14,33,true);
+        w.setUint32(16,sum,true);w.setUint32(20,data.length,true);w.setUint32(24,data.length,true);w.setUint16(28,name.length,true);w.setUint32(42,offset,true);c.set(name,46);
+        local.push(h,data);central.push(c);offset+=h.length+data.length;
+      }
+      const end=new Uint8Array(22),e=new DataView(end.buffer),size=central.reduce((n,c)=>n+c.length,0);
+      e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,offset,true);
+      return new Blob([...local,...central,end],{type:'model/3mf'});
+    }
+
+    function buildColor3MF(height,separated) {
+      const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+      const num=n=>{if(!Number.isFinite(n))throw new Error('模型含無效座標');return Number(n.toFixed(7));};
+      const bounds=new THREE.Box3();monsterRoot.updateWorldMatrix(true,true);
+      const pieces=puzzleParts.map(part=>{
+        const target=new THREE.Matrix4().compose(part.targetPos,part.targetQuat,new THREE.Vector3(1,1,1));
+        const inverse=part.group.matrixWorld.clone().invert(),meshes=[],box=new THREE.Box3();
+        part.group.traverse(mesh=>{
+          if(!mesh.isMesh)return;
+          if(Array.isArray(mesh.material))throw new Error('目前不支援單一網格的多重材質');
+          const matrix=new THREE.Matrix4().multiplyMatrices(target,inverse).multiply(mesh.matrixWorld);
+          const attr=mesh.geometry.attributes.position,points=[];
+          for(let i=0;i<attr.count;i++){
+            const p=new THREE.Vector3().fromBufferAttribute(attr,i).applyMatrix4(matrix);
+            if(![p.x,p.y,p.z].every(Number.isFinite))throw new Error('模型含無效座標：'+part.name);
+            points.push(p);box.expandByPoint(p);bounds.expandByPoint(p);
+          }
+          meshes.push({mesh,points,mirrored:matrix.determinant()<0});
+        });return {name:part.name,meshes,box};
+      });
+      const modelHeight=bounds.max.y-bounds.min.y;
+      if(!(modelHeight>0))throw new Error('沒有可匯出的模型');
+      const scale=height/modelHeight,cols=Math.ceil(Math.sqrt(pieces.length));
+      const cellX=Math.max(...pieces.map(p=>(p.box.max.x-p.box.min.x)*scale))+8;
+      const cellY=Math.max(...pieces.map(p=>(p.box.max.z-p.box.min.z)*scale))+8;
+      const resources=[],objects=[],build=[],files=[],textures=new Map(),colors=[],colorMap=new Map(),relationships=[];
+      let nextId=2,faceCount=0;
+      function textureResource(map){
+        if(textures.has(map))return textures.get(map);
+        if(!map.image || !map.image.toDataURL)throw new Error('彩色貼圖尚未就緒');
+        const id=nextId++,path=`3D/Textures/texture_${id}.png`;
+        const bytes=Uint8Array.from(atob(map.image.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0));
+        files.push({name:path,data:bytes});
+        resources.push(`<m:texture2d id="${id}" path="/${path}" contenttype="image/png" tilestyleu="wrap" tilestylev="wrap"/>`);
+        relationships.push(`<Relationship Id="tex${id}" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dtexture" Target="/${path}"/>`);
+        textures.set(map,id);return id;
+      }
+      pieces.forEach((piece,pi)=>{
+        const vertices=[],vmap=new Map(),triangles=[];
+        for(const {mesh,points,mirrored} of piece.meshes){
+          const mat=mesh.material,geo=mesh.geometry,uv=geo.attributes.uv;
+          let pid=1,colorIndex=0,uvIndices=[];
+          if(mat.map && uv){
+            const texid=textureResource(mat.map);pid=nextId++;
+            mat.map.updateMatrix();const coords=[],uvmap=new Map();
+            for(let i=0;i<uv.count;i++){
+              const v=new THREE.Vector2().fromBufferAttribute(uv,i).applyMatrix3(mat.map.matrix);
+              if(!mat.map.flipY)v.y=1-v.y;
+              const u=num(v.x),w=num(v.y),key=u+','+w;
+              if(!uvmap.has(key)){uvmap.set(key,coords.length);coords.push(`<m:tex2coord u="${u}" v="${w}"/>`);}
+              uvIndices.push(uvmap.get(key));
+            }
+            resources.push(`<m:texture2dgroup id="${pid}" texid="${texid}">${coords.join('')}</m:texture2dgroup>`);
+          }else{
+            const hex='#'+(mat.color?mat.color.getHexString():'ffffff').toUpperCase();
+            if(!colorMap.has(hex)){colorMap.set(hex,colors.length);colors.push(`<m:color color="${hex}FF"/>`);}
+            colorIndex=colorMap.get(hex);
+          }
+          const ids=points.map(p=>{
+            const xyz=separated?[(p.x-piece.box.min.x)*scale+(pi%cols)*cellX,(piece.box.max.z-p.z)*scale+Math.floor(pi/cols)*cellY,(p.y-piece.box.min.y)*scale]
+              :[(p.x-bounds.min.x)*scale,(bounds.max.z-p.z)*scale,(p.y-bounds.min.y)*scale];
+            const values=xyz.map(num),key=values.join(',');
+            if(!vmap.has(key)){vmap.set(key,vertices.length);vertices.push(`<vertex x="${values[0]}" y="${values[1]}" z="${values[2]}"/>`);}
+            return vmap.get(key);
+          });
+          const count=geo.index?geo.index.count:points.length;
+          for(let i=0;i+2<count;i+=3){
+            const idx=[0,1,2].map(j=>geo.index?geo.index.getX(i+j):i+j);if(mirrored)[idx[1],idx[2]]=[idx[2],idx[1]];
+            const [a,b,c]=idx.map(j=>points[j]);
+            if(new THREE.Vector3().subVectors(b,a).cross(new THREE.Vector3().subVectors(c,a)).lengthSq()<1e-20)continue;
+            if(new Set(idx.map(j=>ids[j])).size!==3)continue;
+            const props=pid===1?`pid="1" p1="${colorIndex}"`:`pid="${pid}" p1="${uvIndices[idx[0]]}" p2="${uvIndices[idx[1]]}" p3="${uvIndices[idx[2]]}"`;
+            triangles.push(`<triangle v1="${ids[idx[0]]}" v2="${ids[idx[1]]}" v3="${ids[idx[2]]}" ${props}/>`);faceCount++;
+          }
+        }
+        const id=nextId++;
+        objects.push(`<object id="${id}" type="model" name="${esc(piece.name)}"><mesh><vertices>${vertices.join('')}</vertices><triangles>${triangles.join('')}</triangles></mesh></object>`);
+        build.push(`<item objectid="${id}"/>`);
+      });
+      const xml='<?xml version="1.0" encoding="UTF-8"?>';
+      files.push({name:'3D/3dmodel.model',data:xml+`<model unit="millimeter" xml:lang="zh-TW" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02" requiredextensions="m"><metadata name="Title">${esc(activeSpecies)} colored monster</metadata><metadata name="Description">Surface colors and PNG textures. No metal/emission/bump simulation; inspect mesh before printing.</metadata><resources><m:colorgroup id="1">${colors.join('')}</m:colorgroup>${resources.join('')}${objects.join('')}</resources><build>${build.join('')}</build></model>`});
+      files.push({name:'[Content_Types].xml',data:xml+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/><Default Extension="png" ContentType="image/png"/></Types>'});
+      files.push({name:'_rels/.rels',data:xml+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>'});
+      files.push({name:'3D/_rels/3dmodel.model.rels',data:xml+`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${relationships.join('')}</Relationships>`});
+      return {blob:zip3MF(files),faceCount,textures:textures.size,colors:colors.length};
+    }
+    function exportMonster3MF(){
+      const input=document.getElementById('print-height'),status=document.getElementById('print-status'),button=document.getElementById('btn-export-3mf');
+      if(!input.reportValidity())return;
+      const height=Number(input.value);if(!Number.isFinite(height)||height<20||height>1000){status.textContent='請輸入 20–1000 mm。';return;}
+      button.disabled=true;
+      try{
+        const separated=document.getElementById('print-mode').value==='parts';
+        const result=buildColor3MF(height,separated),url=URL.createObjectURL(result.blob),link=document.createElement('a');
+        link.href=url;link.download=`monster_${activeSpecies}_${separated?'parts-'+puzzleParts.length:'whole'}_${height}mm_color.3mf`;
+        document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+        status.textContent=`已匯出彩色 3MF：${result.faceCount.toLocaleString()} 面、${result.colors} 種部位色、${result.textures} 張內嵌貼圖。完整怪獸高度 ${height} mm。請使用支援 3MF 彩色材質與貼圖的軟體／廠商開啟。`;
+      }catch(error){console.error(error);status.textContent='3MF 匯出失敗：'+error.message;}finally{button.disabled=false;}
+    }
+
     // Conservative STL cleanup: no hole filling or boolean solid union.
     function parseSTL(buffer) {
       const view=new DataView(buffer), triangles=[];
@@ -2670,6 +2790,7 @@
       } finally { button.disabled=false; }
     }
     document.getElementById('btn-repair-stl').addEventListener('click',repairUploadedSTL);
+    document.getElementById('btn-export-3mf').addEventListener('click',exportMonster3MF);
     document.getElementById('btn-export-stl').addEventListener('click',exportMonsterSTL);
 
     document.getElementById('piece-count').addEventListener('change', () => {
